@@ -63,12 +63,14 @@ New panes open in the current pane's working directory.
 | `⌥ t` | New tab, in the current pane's folder |
 
 A tab is a tmux **window**: it fills the screen, and the bar lists them all.
-emux turns that bar into a plain tab strip — the current tab is bold white on
+emux turns that bar into a boxed tab strip — the current tab is bold white on
 blue, the rest are in your normal text color, and there is no clock or
 hostname:
 
 ```
- 1 claude  2 b3  3 zsh
+┌──────────────────────────────────┐
+│ 1 claude  2 b3  3 zsh            │
+└──────────────────────────────────┘
 ```
 
 Tabs count from **1** (so `⌥ 1` is the first one) and renumber when one

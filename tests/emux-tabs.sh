@@ -23,7 +23,7 @@ check() { # check <description> <expected> <actual>
 work=$(mktemp -d "${TMPDIR:-/tmp}/emux-tabs-test.XXXXXX")
 export TMUX_TMPDIR="$work" # private server
 unset TMUX
-trap 'tmux kill-server 2>/dev/null; rm -rf "$work"' EXIT
+trap 'tmux kill-server 2>/dev/null; tmux -L outer kill-server 2>/dev/null; rm -rf "$work"' EXIT
 
 # fresh <@emux-tabs-position> <@emux-tabs> — a new server with two windows
 # (numbered 0 and 1, tmux's default), then emux loaded on top
@@ -44,8 +44,29 @@ check "tabs count from 1"                    1         "$(opt base-index)"
 check "tabs renumber when one closes"        on        "$(opt renumber-windows)"
 check "existing tabs renumbered from 1"      "1 2"     "$(tmux list-windows -t s -F '#I' | paste -sd' ' -)"
 check "bar at the bottom by default"         bottom    "$(opt status-position)"
-check "no clock / hostname on the right"     ''        "$(opt status-right)"
-check "nothing on the left either"           ''        "$(opt status-left)"
+check "no clock / hostname on the right"     '│'       "$(opt status-right)"
+check "left side is just the box edge"       '│'       "$(opt status-left)"
+check "bar is 3 rows (a box)"                3         "$(opt status)"
+
+# What you actually see: attach a client to the private server from INSIDE a
+# second private tmux, and capture that screen — it includes the inner bar.
+screen() { # screen <width>
+	tmux -L outer -f /dev/null new-session -d -s "o$1" -x "$1" -y 8 \
+		"TMUX= TMUX_TMPDIR='$work' tmux attach -t s"
+	sleep 1
+	tmux -L outer capture-pane -p -t "o$1" | tail -3
+	tmux -L outer kill-session -t "o$1"
+}
+box="┌──────────────────────────────┐
+│ 1 first  2 second            │
+└──────────────────────────────┘"
+check "bar is drawn as a full box" "$box" "$(screen 32)"
+wide=$(screen 70)
+check "box fills a wider screen (top)" \
+	"┌$(printf '─%.0s' $(seq 1 68))┐" "$(printf '%s\n' "$wide" | sed -n 1p)"
+check "box fills a wider screen (bottom)" "└" "$(printf '%s\n' "$wide" | sed -n 3p | cut -c1)"
+bash "$here/emux.tmux" # a config reload runs emux.tmux again
+check "reloading keeps exactly one box" "$box" "$(screen 32)"
 check "tab strip shows number + name" \
 	'#[bg=blue,fg=white,bold] 1 first  2 second ' "$(strip)"
 tmux rename-window -t s:2 'a-very-long-window-name-here'
