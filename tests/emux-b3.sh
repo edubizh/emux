@@ -88,5 +88,30 @@ EMUX_TICKER="$fake" EMUX_NO_ATTACH=1 "$E" b3
 check "outside tmux: second run reuses the session" "1 1" \
 	"$(tmux list-sessions -F '#{session_name}' | grep -cx b3) $(tmux list-windows -t =b3 | wc -l | tr -d ' ')"
 
+# tagged <session> — id of the window emux b3 made there (tagged @emux-b3)
+tagged() { tmux list-windows -t "$1" -F '#{window_id} #{@emux-b3}' | awk '$2 == 1 { print $1; exit }'; }
+
+# --- a plain tab the user happened to name b3 doesn't block (or get reused) ---
+tmux new-session -d -s other -n b3
+sid=$(tmux display-message -p -t other '#{session_id}')
+in_tmux
+w=$(tagged other)
+check "own b3 tab: a real b3 window is opened next to it" "2" \
+	"$(tmux list-windows -t other | wc -l | tr -d ' ')"
+check_layout "own b3 tab" "${w:-none}"
+in_tmux
+check "own b3 tab: second run reuses the real window" "2" \
+	"$(tmux list-windows -t other | wc -l | tr -d ' ')"
+
+# --- outside tmux: a b3 session emux didn't make gets a real b3 window added ---
+tmux kill-session -t =b3
+tmux new-session -d -s b3 -n b3
+EMUX_TICKER="$fake" EMUX_NO_ATTACH=1 "$E" b3
+w=$(tagged "=b3")
+check_layout "own b3 session" "${w:-none}"
+EMUX_TICKER="$fake" EMUX_NO_ATTACH=1 "$E" b3
+check "own b3 session: second run reuses the real window" "2" \
+	"$(tmux list-windows -t =b3 | wc -l | tr -d ' ')"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
