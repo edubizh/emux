@@ -46,3 +46,36 @@ tmux bind-key -n 'M-"' run-shell "$CURRENT_DIR/bin/emux-resize-wall R"
 # even, each press rotates the panes one cell so their contents slide around the
 # grid while the layout stays put. See bin/emux-grid-rotate.
 tmux bind-key -n M-= run-shell "$GRID_ROTATE"
+
+# --- Tabs: tmux windows as a navigation bar ---
+# A tmux "window" is a tab: it fills the screen, and the status bar lists them.
+# Tabs count from 1 so ⌥1 is the first tab, and close up gaps when one closes.
+tmux set -g base-index 1
+tmux set -g renumber-windows on
+for s in $(tmux list-sessions -F '#{session_id}' 2>/dev/null); do
+	tmux move-window -r -t "$s" # renumber tabs that already exist (0,1 -> 1,2)
+done
+
+# The bar itself: just the tabs — current one bold white on blue, the rest in the
+# terminal's normal text color, names cut at 16 chars, no clock or hostname.
+# Options (in ~/.tmux.conf, before TPM's `run` line):
+#   set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
+#   set -g @emux-tabs 'off'            # keep your own bar style (keys still work)
+if [ "$(tmux show -gqv @emux-tabs)" != off ]; then
+	position=$(tmux show -gqv @emux-tabs-position)
+	[ "$position" = top ] || position=bottom
+	tmux set -g status on
+	tmux set -g status-position "$position"
+	tmux set -g status-style 'bg=default,fg=default'
+	tmux set -g status-left ''
+	tmux set -g status-right ''
+	tmux set -g window-status-separator ''
+	tmux set -g window-status-format ' #I #{=16:window_name} '
+	tmux set -g window-status-current-format '#[bg=blue,fg=white,bold] #I #{=16:window_name} '
+fi
+
+# Option+1..9 = jump to that tab; Option+t = new tab in the current folder.
+for i in 1 2 3 4 5 6 7 8 9; do
+	tmux bind-key -n "M-$i" select-window -t ":$i"
+done
+tmux bind-key -n M-t new-window -c "#{pane_current_path}"
