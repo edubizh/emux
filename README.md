@@ -60,7 +60,9 @@ New panes open in the current pane's working directory.
 | Keys | Action |
 |------|--------|
 | `⌥ 1` … `⌥ 9` | Jump to tab 1–9 |
+| `⌥ n` / `⌥ b` | Next / back a tab (wraps around) |
 | `⌥ t` | New tab, in the current pane's folder |
+| `⌥ w` | Close the current tab (asks `y/n` first — it kills what's running in it) |
 
 A tab is a tmux **window**: it fills the screen, and the bar lists them all.
 emux turns that bar into a boxed tab strip — the current tab is bold white on

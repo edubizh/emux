@@ -86,8 +86,13 @@ if [ "$(tmux show -gqv @emux-tabs)" != off ]; then
 	tmux set -g window-status-current-format '#[bg=blue,fg=white,bold] #I #{=16:window_name} '
 fi
 
-# Option+1..9 = jump to that tab; Option+t = new tab in the current folder.
+# Option+1..9 = jump to that tab; Option+n / Option+b = next / back (wraps
+# around); Option+t = new tab in the current folder; Option+w = close this tab,
+# after a y/n prompt (closing a tab kills everything running in it).
 for i in 1 2 3 4 5 6 7 8 9; do
 	tmux bind-key -n "M-$i" select-window -t ":$i"
 done
+tmux bind-key -n M-n next-window
+tmux bind-key -n M-b previous-window
 tmux bind-key -n M-t new-window -c "#{pane_current_path}"
+tmux bind-key -n M-w confirm-before -p 'close tab "#W"? (y/n)' kill-window
