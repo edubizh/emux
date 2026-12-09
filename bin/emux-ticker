@@ -484,7 +484,10 @@ book_file="$tmpdir/book" # the poller drops the book here; the fifo carries only
 producer_pids=''
 
 killtree() {
-	for _c in $(pgrep -P "$1" 2>/dev/null); do killtree "$_c"; done
+	for _c in $(pgrep -P "$1" 2>/dev/null); do
+		case $_c in '' | *[!0-9]*) continue ;; esac # only ever recurse on a PID
+		killtree "$_c"
+	done
 	kill -KILL "$1" 2>/dev/null
 }
 cleaned=0
@@ -503,9 +506,18 @@ cleanup() {
 	[ "$alt" = 1 ] && printf '%s' "$CUR_SHOW$AW_ON$ALT_OFF" # restore screen + autowrap
 	unset IFS       # the signal can land mid-parse (IFS=,) — restore splitting
 	exec 2>/dev/null # hush bash's "Killed" job notices as we reap the feeds
+	# Once the pane is closed its tty is gone, so the last frame (or the restore
+	# above) failed to write — and bash keeps those bytes in its output buffer.
+	# Every later fork inherits that buffer and flushes it into its own stdout,
+	# so each `$(pgrep …)` below would return escape codes instead of PIDs.
+	# Point stdout at /dev/null and write once, flushing the stale bytes there.
+	exec >/dev/null
+	printf ' '
 	# Freeze every feed loop FIRST so none can respawn a websocat mid-teardown,
 	# then kill each feed's whole subtree. (Feeds share our process group, so a
-	# terminal Ctrl-C / pane close already reaps them; this covers a bare kill.)
+	# terminal Ctrl-C already reaps them. But when the ticker IS the pane's
+	# process — e.g. `emux b3` — closing the pane signals only us, so this is
+	# the only thing that stops the feeds.)
 	# shellcheck disable=SC2086
 	for _p in $producer_pids; do kill -STOP "$_p" 2>/dev/null; done
 	# shellcheck disable=SC2086
@@ -513,7 +525,13 @@ cleanup() {
 	rm -rf "$tmpdir"
 }
 trap cleanup EXIT
-trap 'cleanup; exit 0' INT TERM HUP
+# A signal only RAISES A FLAG; the main loop sees it within 1s and exits, and the
+# EXIT trap tears down. Never run cleanup from the signal trap itself: the trap
+# fires inside `read -t 1`, and bash 3.2 implements that timeout with SIGALRM +
+# longjmp — so a teardown still running when the second is up gets abandoned
+# halfway, leaving every feed frozen (and the tile deaf to Ctrl-C) for good.
+quit=0
+trap 'quit=1' INT TERM HUP
 
 VENDORS=${EMUX_VENDORS:-gemini,coinbase,kraken}
 
@@ -572,6 +590,7 @@ else
 		exit 1
 	fi
 
+	[ "$quit" = 0 ] || exit 0 # signalled during the symbol check: don't start feeds
 	mkfifo "$src" || exit 1
 
 	# one producer per selected vendor: stream prices, tag with vendor, reconnect
@@ -657,14 +676,15 @@ else
 	printf '%s' "$ALT_ON$CUR_HIDE$AW_OFF" # isolated screen; autowrap off while drawing
 	alt=1
 	trap 'draw_agg' WINCH # repaint immediately when the pane is resized
+	[ "$quit" = 0 ] || exit 0 # signalled while starting up: skip the first poll
 	poll_state
 	draw_agg
 fi
 
 # single consumer owns the screen: update per-vendor state, redraw the median.
-# A 1s read timeout keeps the loop breathing so a pending signal trap (which
-# tears down the feeds) runs promptly instead of waiting on the next line.
-while :; do
+# A 1s read timeout keeps the loop breathing so a quit flag raised by a signal
+# (Ctrl-C, pane close) is seen promptly instead of waiting on the next line.
+while [ "$quit" = 0 ]; do
 	if IFS= read -r -t 1 line; then
 		case "$line" in
 		POLL) poll_state && draw_agg ;;
@@ -699,8 +719,8 @@ while :; do
 		esac
 	else
 		# A failed read is a 1s timeout or signal-interrupt; on bash 3.2 that is
-		# indistinguishable from EOF, so never break here — only Ctrl-C (the
-		# signal trap) exits. The finite offline fixture is the one real EOF.
+		# indistinguishable from EOF, so never break here — only `q` or a signal
+		# (via the quit flag) exits. The finite offline fixture is the one real EOF.
 		[ -n "${EMUX_AGG_FIXTURE:-}" ] && break
 	fi
 done <"$src"
