@@ -13,7 +13,8 @@ Working copy: `~/emux` · installed plugin: `~/.tmux/plugins/emux`
 
 ## Prime rule
 The keybindings are the public API. **Never change or remove an existing binding
-without a MAJOR version bump** (muscle memory is the product). A new binding is a
+without a deliberate, flagged breaking change** (`feat!`; a MINOR bump while emux
+is 0.x, MAJOR after 1.0) — muscle memory is the product. A new binding is a
 `feat` (minor). Never commit to `main` — everything goes through a PR. Don't bump
 the version per PR.
 

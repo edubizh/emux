@@ -18,7 +18,7 @@ keep the version number honest.
 | `docs` | README / docs only | none |
 | `refactor` | internal change, same behavior | none |
 | `chore` | tooling, meta, repo plumbing | none |
-| `feat!` / `fix!` or a `BREAKING CHANGE:` footer | changes or removes an existing binding | → **major** |
+| `feat!` / `fix!` or a `BREAKING CHANGE:` footer | changes or removes an existing binding | → **minor** while 0.x (**major** after 1.0) |
 
 Keep each commit to one logical change. We append a trailer crediting any
 pair/assistant on the commit; that's convention, not a requirement.
@@ -40,20 +40,26 @@ pair/assistant on the commit; that's convention, not a requirement.
 
 ## Versioning — [SemVer](https://semver.org), and how to not spam it
 
-The version is `MAJOR.MINOR.PATCH`. For emux, read against the **set of
-keybindings**:
+The version is `MAJOR.MINOR.PATCH`, read against the **set of keybindings**.
 
-- **MAJOR** — a binding is removed, renamed, or now does something different
-  (breaks muscle memory), or supported tmux versions drop.
-- **MINOR** — a new binding/feature is added; everything old still works.
-- **PATCH** — a bug fix or docs tweak that doesn't change the binding set
-  (e.g. making the clockwise cycle stuck-proof).
+**emux is in initial development (0.x)**, as SemVer recommends for a young
+project: it started at 0.1.0, and 1.0.0 is a deliberate future decision that the
+binding set is settled. Until then:
+
+- **MINOR** (0.3.0 → 0.4.0) — a new binding/feature, **or** a binding removed,
+  renamed or changed (breaks muscle memory). A breaking change is still rare and
+  deliberate: mark it `feat!` / `BREAKING CHANGE:` and call it out in the
+  changelog.
+- **PATCH** (0.3.0 → 0.3.1) — a bug fix or docs tweak that doesn't change the
+  binding set (e.g. making the clockwise cycle stuck-proof).
+
+After 1.0.0 the usual rules apply: breaking ⇒ MAJOR, feature ⇒ MINOR, fix ⇒ PATCH.
 
 **The anti-spam rule:** a version is **not** bumped per commit or per PR.
 Merged PRs pile up under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). A
 release is a separate, deliberate act. When you cut one, the bump level is the
-**highest-impact change since the last tag** — any breaking change ⇒ major, else
-any `feat` ⇒ minor, else patch. If nothing user-facing changed, don't release.
+**highest-impact change since the last tag** — any breaking change or `feat` ⇒
+minor (while 0.x), else patch. If nothing user-facing changed, don't release.
 
 ## Cutting a release
 
