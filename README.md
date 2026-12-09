@@ -61,7 +61,7 @@ New panes open in the current pane's working directory.
 |------|--------|
 | `⌥ 1` … `⌥ 9` | Jump to tab 1–9 |
 | `⌥ n` / `⌥ b` | Next / back a tab (wraps around) |
-| `⌥ t` | New tab, in the current pane's folder |
+| `⌥ t` | New tab, in the current pane's folder — asks for a name first (Enter keeps the automatic one) |
 | `⌥ w` | Close the current tab (asks `y/n` first — it kills what's running in it) |
 
 A tab is a tmux **window**: it fills the screen, and the bar lists them all.
@@ -76,11 +76,13 @@ hostname:
 ```
 
 Tabs count from **1** (so `⌥ 1` is the first one) and renumber when one
-closes. tmux names each tab after the program running in it; rename one with
-`Ctrl-b ,`. Options, in `~/.tmux.conf` before TPM's `run` line:
+closes. `⌥ t` asks for the new tab's name; leave it empty and tmux names the
+tab after the program running in it. Rename any tab later with `Ctrl-b ,`.
+Options, in `~/.tmux.conf` before TPM's `run` line:
 
 ```tmux
 set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
+set -g @emux-tabs-border 'magenta' # box color (default: blue) — red, colour208, '#ff8800', …
 set -g @emux-tabs 'off'            # keep your own bar style (the keys still work)
 ```
 
