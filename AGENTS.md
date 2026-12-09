@@ -12,7 +12,8 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
 - PR title must be a Conventional Commit (`feat` / `fix` / `docs` / `chore` / …).
 - Bindings must be tested in a LIVE tmux session.
 - The cycle helper has test hooks: `EMUX_PANES`, `EMUX_CUR`, `EMUX_PRINT=1`
-  (verify it visits every pane and never gets stuck, without needing tmux).
+  to verify it visits every pane and never gets stuck, without needing tmux
+  (`sh tests/emux-pane-cycle.sh`).
 - Keep scripts shellcheck-clean (`emux.tmux` = bash, `bin/emux-pane-cycle` = POSIX sh).
 
 ## Layout

@@ -53,6 +53,7 @@ next=$(printf '%s\n' "$panes" | awk -v cur="$cur" -v rev="$dir" '
 		id[NR] = $1
 		cx[NR] = $2 + $4 / 2          # pane center x
 		cy[NR] = $3 + $5 / 2          # pane center y
+		top[NR] = $3; left[NR] = $2   # slot position, for a content-independent tie-break
 		l = $2; r = $2 + $4; t = $3; b = $3 + $5
 		if (NR == 1 || l < minx) minx = l
 		if (NR == 1 || r > maxx) maxx = r
@@ -72,10 +73,16 @@ next=$(printf '%s\n' "$panes" | awk -v cur="$cur" -v rev="$dir" '
 			ang[i] = a
 			ord[i] = i
 		}
-		# insertion sort indices by angle; tie-break by id for a stable total order
+		# Insertion-sort indices by angle, tie-breaking by SLOT position (top then
+		# left) — never by pane id. Ties happen whenever panes share an angle (a
+		# stacked column, or a full-height pane whose center sits on the mid-line).
+		# A position tie-break is content-independent, so swapping two panes never
+		# reorders the slots — which keeps `move` from getting stuck swapping the
+		# same pair back and forth.
 		for (i = 2; i <= n; i++) {
 			k = ord[i]; j = i - 1
-			while (j >= 1 && (ang[ord[j]] > ang[k] || (ang[ord[j]] == ang[k] && id[ord[j]] > id[k]))) {
+			while (j >= 1 && (ang[ord[j]] > ang[k] || (ang[ord[j]] == ang[k] &&
+				(top[ord[j]] > top[k] || (top[ord[j]] == top[k] && left[ord[j]] > left[k]))))) {
 				ord[j + 1] = ord[j]; j--
 			}
 			ord[j + 1] = k
