@@ -20,8 +20,9 @@ keep the version number honest.
 | `chore` | tooling, meta, repo plumbing | none |
 | `feat!` / `fix!` or a `BREAKING CHANGE:` footer | changes or removes an existing binding | → **minor** while 0.x (**major** after 1.0) |
 
-Keep each commit to one logical change. We append a trailer crediting any
-pair/assistant on the commit; that's convention, not a requirement.
+Keep each commit to one logical change. Commits carry the author's name only —
+no `Co-Authored-By:` or "Generated with …" trailers crediting a pair or an AI
+assistant.
 
 ## Branches
 
