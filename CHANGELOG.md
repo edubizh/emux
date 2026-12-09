@@ -12,6 +12,8 @@ v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
 ### Added
 - `emux b3` — one command opens the **big 3** window: BTC full-height on the
   left, ETH and SOL stacked on the right, each a live `emux-ticker` tile. Inside
@@ -103,6 +105,7 @@ First release.
 - Project docs: `README`, `CONTRIBUTING`, this changelog, PR template, and an
   MIT `LICENSE`.
 
-[Unreleased]: https://github.com/edubizh/emux/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/edubizh/emux/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/edubizh/emux/releases/tag/v0.3.0
 [0.2.0]: https://github.com/edubizh/emux/releases/tag/v0.2.0
 [0.1.0]: https://github.com/edubizh/emux/releases/tag/v0.1.0
