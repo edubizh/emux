@@ -97,3 +97,13 @@ tmux bind-key -n M-t new-window -c "#{pane_current_path}" '\;' \
 	command-prompt -p 'name this tab:' \
 	"rename-window -- \"%%\" ; if -F '#{==:#{window_name},}' 'setw automatic-rename on'"
 tmux bind-key -n M-w confirm-before -p 'close tab "#W"? (y/n)' kill-window
+
+# --- Word jumps: Option+Left / Option+Right move by word, never switch tabs ---
+# A shell reads a word jump as ESC b / ESC f — the very bytes Option+b /
+# Option+f send — and macOS terminals send the arrows that way too, so tmux
+# sees Option+Left as M-b and goes back a tab. Nothing in tmux can tell the two
+# apart; the terminal has to send the arrows as real Alt+arrows (see the
+# README's Requirements). When it does, hand the pane the ESC b / ESC f it
+# understands, so word jumps work in any shell with no shell config.
+tmux bind-key -n M-Left send-keys M-b
+tmux bind-key -n M-Right send-keys M-f
