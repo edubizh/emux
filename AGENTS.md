@@ -20,6 +20,8 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
 - `bin/emux-pane-cycle` — clockwise pane cycle (angle-sorted; always complete);
   with `move`, clockwise pane *move* (swap + follow) for the `⌥ q` binding.
 - `bin/emux-resize-wall` — move a vertical wall as a unit (a column resizes together).
+- `bin/emux` — front door: `emux b3` opens the BTC / ETH / SOL window; anything
+  else is passed to `bin/emux-ticker`. Test: `sh tests/emux-b3.sh` (private tmux server).
 
 ## Full rules
 See [CONTRIBUTING.md](CONTRIBUTING.md) (policy) and [CHANGELOG.md](CHANGELOG.md) (history).

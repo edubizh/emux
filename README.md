@@ -202,6 +202,31 @@ EMUX_VENDORS=gemini,kraken emux-ticker btcusd
 Works on any pair Gemini lists (not just USD-quoted). Crypto only for now —
 stocks need licensed real-time data; prediction markets are a planned direction.
 
+### `emux b3` — the big 3 in one window
+
+One command opens a window with **BTC, ETH and SOL** side by side:
+
+```
+┌─────────┬─────────┐
+│         │   ETH   │
+│   BTC   ├─────────┤
+│         │   SOL   │
+└─────────┴─────────┘
+```
+
+Inside tmux it opens a new window named `b3`; run it again and it jumps back
+to that window instead of opening a second set of feeds. Outside tmux it
+creates (or re-attaches) a session named `b3`. Close the window and every
+tile shuts down with it.
+
+`emux` is a small front door: `emux b3` builds the window, and anything else
+goes straight to the ticker (`emux btcusd` = `emux-ticker btcusd`). Put it on
+your PATH once:
+
+```sh
+ln -s ~/.tmux/plugins/emux/bin/emux ~/.local/bin/emux
+```
+
 ## Versioning
 
 emux follows [Semantic Versioning](https://semver.org). The keybindings are the
