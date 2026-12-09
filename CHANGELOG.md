@@ -24,6 +24,11 @@ v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
   keeps your own bar style.
   - Tabs now count from **1** and renumber when one closes (existing windows
     are renumbered on load), so tmux's own `Ctrl-b 0` no longer has a target.
+  - `⌥ ←` / `⌥ →` stay **word jumps** and never switch tabs. macOS terminals
+    send `⌥ ←` as `ESC b` — the same bytes as `⌥ b` — so it went back a tab.
+    emux now takes real Alt+arrows and hands the shell the word jump (`ESC b`
+    / `ESC f`), in any shell. Needs one terminal setting so the arrows send
+    their own code — see the README's Requirements.
 
 ### Fixed
 - `emux b3` did nothing when you already had a tab named `b3` (say, one you

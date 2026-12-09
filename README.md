@@ -19,6 +19,16 @@ Anyone is welcome to use it.
 - **macOS Terminal / iTerm users:** turn on **"Use Option as Meta key"** in your
   terminal profile. Every binding below fires on the Option (`⌥`) key, so
   without this setting none of them work.
+- **`⌥ ←` / `⌥ →` (jump by word):** macOS terminals send `⌥ ←` as `ESC b` —
+  the very same bytes as `⌥ b` — so tmux can't tell "back a word" from "back a
+  tab", and `⌥ ←` switches tabs. Make the arrows send their own code and emux
+  turns them back into word jumps, in any shell:
+  - **Terminal.app:** Settings → Profiles → Keyboard. Double-click `⌥ ←` and
+    replace its text with `\033[1;3D` (press `Esc` to type the `\033`), then do
+    the same for `⌥ →` with `\033[1;3C`.
+  - **iTerm2** (only with the "Natural Text Editing" preset, which is what
+    makes it send `ESC b`): Profiles → Keys → Key Mappings, set `⌥ ←` to
+    *Send Escape Sequence* `[1;3D` and `⌥ →` to `[1;3C`.
 
 ## Install
 
@@ -85,6 +95,11 @@ set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
 set -g @emux-tabs-color 'magenta'  # bar color (default: blue) — red, colour208, '#ff8800', …
 set -g @emux-tabs 'off'            # keep your own bar style (the keys still work)
 ```
+
+### Typing
+| Keys | Action |
+|------|--------|
+| `⌥ ←` / `⌥ →` | Jump back / forward a **word** in your shell — never a tab switch (needs the terminal setting in [Requirements](#requirements)) |
 
 ### Resize panes
 | Keys | Action |

@@ -134,6 +134,33 @@ check "Escape cancels: tab opens, automatic name" 1 "$(tmux display -p -t s '#{a
 check "...and the typed text is not used"     "one two it's api, a\\b x}y $(at) $(at)" "$(tabs)"
 tmux -L outer kill-session -t keys
 
+# --- ⌥ ← / ⌥ → jump by word; they never switch tabs ---
+# A shell reads a word jump as ESC b / ESC f — the same bytes as ⌥ b / ⌥ f. So
+# the terminal has to send the arrows as real Alt+arrows for tmux to tell ⌥ ←
+# from ⌥ b, and emux then hands the pane the ESC b / ESC f it understands.
+# Tab "two" runs `cat -v`, whose tty echoes exactly what the pane was sent.
+tmux kill-server 2>/dev/null
+tmux -f /dev/null new-session -d -s s -x 80 -y 20 -n one 'sleep 300'
+tmux new-window -t s -n two 'cat -v'
+tmux new-window -d -t s -n three 'sleep 300'
+bash "$here/emux.tmux"
+tmux -L outer -f /dev/null new-session -d -s keys -x 80 -y 12 \
+	"TMUX= TMUX_TMPDIR='$work' tmux attach -t s"
+sleep 1
+sent() { tmux capture-pane -p -t s:2 | tr -d '\n'; }
+
+press -H 1b 5b 31 3b 33 44 # ESC [1;3D — Alt+Left
+check "⌥ ← stays on the tab"                    two        "$(at)"
+check "⌥ ← reaches the shell as back-a-word"    '^[b'      "$(sent)"
+press -H 1b 5b 31 3b 33 43 # ESC [1;3C — Alt+Right
+check "⌥ → reaches the shell as forward-a-word" '^[b^[f'   "$(sent)"
+press -H 1b 1b 5b 44 # ESC ESC [D — the other way terminals spell Alt+Left
+check "⌥ ← spelled ESC ESC [D works too"        '^[b^[f^[b' "$(sent)"
+check "...and the tab never changed"            two        "$(at)"
+press M-b
+check "⌥ b still goes back a tab"               one        "$(at)"
+tmux -L outer kill-session -t keys
+
 # --- @emux-tabs-position 'top' ---
 fresh top ''
 check "@emux-tabs-position top moves the bar up" top "$(opt status-position)"
