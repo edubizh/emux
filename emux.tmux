@@ -56,38 +56,32 @@ for s in $(tmux list-sessions -F '#{session_id}' 2>/dev/null); do
 	tmux move-window -r -t "$s" # renumber tabs that already exist (0,1 -> 1,2)
 done
 
-# The bar itself: just the tabs, in a blue box — current tab bold white on
-# blue, the rest in the terminal's normal text color, names cut at 16 chars, no
-# clock or hostname:
-#   ┌──────────────────────┐
-#   │ 1 claude  2 b3       │
-#   └──────────────────────┘
+# The bar itself: one row, filled in with a color (blue by default), listing
+# just the tabs — the current one inverted (blue on white) so it stands out,
+# names cut at 16 chars, no clock or hostname:
+#    1 claude  2 b3  3 zsh
 # Options (in ~/.tmux.conf, before TPM's `run` line):
 #   set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
-#   set -g @emux-tabs-border 'magenta' # box color (default: blue); any tmux
+#   set -g @emux-tabs-color 'magenta'  # bar color (default: blue); any tmux
 #                                      # color: red, colour208, '#ff8800', ...
 #   set -g @emux-tabs 'off'            # keep your own bar style (keys still work)
 if [ "$(tmux show -gqv @emux-tabs)" != off ]; then
 	position=$(tmux show -gqv @emux-tabs-position)
 	[ "$position" = top ] || position=bottom
-	border=$(tmux show -gqv @emux-tabs-border)
-	[ -n "$border" ] || border=blue
-	tmux set -g status 3 # three rows: top edge, tabs, bottom edge
+	color=$(tmux show -gqv @emux-tabs-color)
+	[ -n "$color" ] || color=blue
+	tmux set -gu status-format # tmux's own single row (undoes older multi-row bars)
+	tmux set -g status on
 	tmux set -g status-position "$position"
-	tmux set -g status-style 'bg=default,fg=default'
-	# Row 1 is tmux's own tab row; status-left / -right draw the box's sides.
-	tmux set -gu status-format # back to tmux's rows first, so a reload can't stack edges
-	tmux set -g 'status-format[1]' "$(tmux show -gv 'status-format[0]')"
-	tmux set -g status-left "#[fg=$border]│#[fg=default]"
-	tmux set -g status-right "#[fg=$border]│#[fg=default]"
-	# Rows 0 and 2 are the top and bottom edges. The line is longer than any
-	# screen; marking it as a "list" makes tmux trim it to fit between corners.
-	edge=$(printf '─%.0s' $(seq 1 500))
-	tmux set -g 'status-format[0]' "#[align=left fg=$border]┌#[list=on align=left]$edge#[nolist align=right]┐"
-	tmux set -g 'status-format[2]' "#[align=left fg=$border]└#[list=on align=left]$edge#[nolist align=right]┘"
+	tmux set -g status-justify left
+	tmux set -g status-style "bg=$color,fg=white"
+	tmux set -g status-left ' '
+	tmux set -g status-right ''
 	tmux set -g window-status-separator ''
+	tmux set -g window-status-style default
+	tmux set -g window-status-current-style default
 	tmux set -g window-status-format ' #I #{=16:window_name} '
-	tmux set -g window-status-current-format '#[bg=blue,fg=white,bold] #I #{=16:window_name} '
+	tmux set -g window-status-current-format '#[reverse,bold] #I #{=16:window_name} '
 fi
 
 # Option+1..9 = jump to that tab; Option+n / Option+b = next / back (wraps

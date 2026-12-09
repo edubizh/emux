@@ -65,14 +65,14 @@ New panes open in the current pane's working directory.
 | `⌥ w` | Close the current tab (asks `y/n` first — it kills what's running in it) |
 
 A tab is a tmux **window**: it fills the screen, and the bar lists them all.
-emux turns that bar into a boxed tab strip — the current tab is bold white on
-blue, the rest are in your normal text color, and there is no clock or
-hostname:
+emux turns that bar into a single blue row of tabs, so it costs your panes
+just one line. The current tab is inverted (blue on white) so you can see
+where you are, and there is no clock or hostname:
 
 ```
-┌──────────────────────────────────┐
-│ 1 claude  2 b3  3 zsh            │
-└──────────────────────────────────┘
+  1 claude  2 b3  3 zsh          (whole row blue)
+ ^^^^^^^^^^
+ current tab, inverted
 ```
 
 Tabs count from **1** (so `⌥ 1` is the first one) and renumber when one
@@ -82,7 +82,7 @@ Options, in `~/.tmux.conf` before TPM's `run` line:
 
 ```tmux
 set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
-set -g @emux-tabs-border 'magenta' # box color (default: blue) — red, colour208, '#ff8800', …
+set -g @emux-tabs-color 'magenta'  # bar color (default: blue) — red, colour208, '#ff8800', …
 set -g @emux-tabs 'off'            # keep your own bar style (the keys still work)
 ```
 

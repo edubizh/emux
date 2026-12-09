@@ -44,35 +44,32 @@ check "tabs count from 1"                    1         "$(opt base-index)"
 check "tabs renumber when one closes"        on        "$(opt renumber-windows)"
 check "existing tabs renumbered from 1"      "1 2"     "$(tmux list-windows -t s -F '#I' | paste -sd' ' -)"
 check "bar at the bottom by default"         bottom    "$(opt status-position)"
-check "no clock / hostname on the right"     '#[fg=blue]│#[fg=default]' "$(opt status-right)"
-check "left side is just the box edge"       '#[fg=blue]│#[fg=default]' "$(opt status-left)"
-check "box edges are blue by default" 1 "$(opt 'status-format[0]' | grep -c '^#\[align=left fg=blue\]┌')"
-check "bar is 3 rows (a box)"                3         "$(opt status)"
+check "no clock / hostname on the right"     ''        "$(opt status-right)"
+check "left side is just a space"            ' '       "$(opt status-left)"
+check "bar is 1 row"                         on        "$(opt status)"
+check "bar is filled in blue by default"     'bg=blue,fg=white' "$(opt status-style)"
 
 # What you actually see: attach a client to the private server from INSIDE a
-# second private tmux, and capture that screen — it includes the inner bar.
-screen() { # screen <width>
+# second private tmux, and capture that screen's last row (the inner bar),
+# colors included (-e) so the fill and the inverted tab show up.
+bar() { # bar <width>
 	tmux -L outer -f /dev/null new-session -d -s "o$1" -x "$1" -y 8 \
 		"TMUX= TMUX_TMPDIR='$work' tmux attach -t s"
 	sleep 1
-	tmux -L outer capture-pane -p -t "o$1" | tail -3
+	tmux -L outer capture-pane -e -p -t "o$1" -S 7 -E 7
 	tmux -L outer kill-session -t "o$1"
 }
-box="┌──────────────────────────────┐
-│ 1 first  2 second            │
-└──────────────────────────────┘"
-check "bar is drawn as a full box" "$box" "$(screen 32)"
-wide=$(screen 70)
-check "box fills a wider screen (top)" \
-	"┌$(printf '─%.0s' $(seq 1 68))┐" "$(printf '%s\n' "$wide" | sed -n 1p)"
-check "box fills a wider screen (bottom)" "└" "$(printf '%s\n' "$wide" | sed -n 3p | cut -c1)"
-bash "$here/emux.tmux" # a config reload runs emux.tmux again
-check "reloading keeps exactly one box" "$box" "$(screen 32)"
+esc=$(printf '\033')
+row="${esc}[37m${esc}[44m ${esc}[1;7m 1 first ${esc}[0m${esc}[37m${esc}[44m 2 second"
+check "bar: blue row, current tab inverted" "$row" "$(bar 40)"
+tmux set -g status 3 # an older emux drew a 3-row box; reloading must undo it
+bash "$here/emux.tmux"
+check "reloading over the old 3-row box gives 1 row" "$row" "$(bar 40)"
 check "tab strip shows number + name" \
-	'#[bg=blue,fg=white,bold] 1 first  2 second ' "$(strip)"
+	'#[reverse,bold] 1 first  2 second ' "$(strip)"
 tmux rename-window -t s:2 'a-very-long-window-name-here'
 check "long tab names are cut at 16 chars" \
-	'#[bg=blue,fg=white,bold] 1 first  2 a-very-long-wind ' "$(strip)"
+	'#[reverse,bold] 1 first  2 a-very-long-wind ' "$(strip)"
 
 # --- keys: ⌥1–9 jump, ⌥t opens a tab in the current folder ---
 check "⌥ 1 jumps to tab 1" "select-window -t :1" "$(tmux list-keys -T root M-1 | sed 's/.*M-1 *//')"
@@ -141,11 +138,10 @@ tmux -L outer kill-session -t keys
 fresh top ''
 check "@emux-tabs-position top moves the bar up" top "$(opt status-position)"
 
-# --- @emux-tabs-border colors the box ---
-tmux set -g @emux-tabs-border colour208
+# --- @emux-tabs-color picks the bar's color ---
+tmux set -g @emux-tabs-color colour208
 bash "$here/emux.tmux"
-check "@emux-tabs-border colors the sides" '#[fg=colour208]│#[fg=default]' "$(opt status-left)"
-check "@emux-tabs-border colors the edges" 1 "$(opt 'status-format[2]' | grep -c '^#\[align=left fg=colour208\]└')"
+check "@emux-tabs-color fills the bar" 'bg=colour208,fg=white' "$(opt status-style)"
 
 # --- @emux-tabs 'off' keeps your own bar style, but numbering + keys still apply ---
 fresh '' off
