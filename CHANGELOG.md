@@ -13,12 +13,13 @@ v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
 ## [Unreleased]
 
 ### Added
-- **Tabs**: emux turns tmux's status bar into a tab strip, drawn as a box (3
-  rows: edge, tabs, edge). Each tmux window is a tab — the current one bold
+- **Tabs**: emux turns tmux's status bar into a tab strip, drawn as a blue box
+  (3 rows: edge, tabs, edge; `@emux-tabs-border` picks another color). Each tmux window is a tab — the current one bold
   white on blue, the rest in the normal text color, names cut at 16 chars, no
   clock or hostname. `⌥ 1` … `⌥ 9` jump to a tab, `⌥ n` / `⌥ b` go to the next /
   previous one (wrapping around), `⌥ t` opens a new one in the current
-  folder, and `⌥ w` closes the current one after a `y/n` prompt. The bar sits
+  folder and asks for its name (Enter on an empty name keeps tmux's automatic
+  one), and `⌥ w` closes the current one after a `y/n` prompt. The bar sits
   at the bottom; `@emux-tabs-position 'top'` moves it, and `@emux-tabs 'off'`
   keeps your own bar style.
   - Tabs now count from **1** and renumber when one closes (existing windows

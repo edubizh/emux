@@ -44,8 +44,9 @@ check "tabs count from 1"                    1         "$(opt base-index)"
 check "tabs renumber when one closes"        on        "$(opt renumber-windows)"
 check "existing tabs renumbered from 1"      "1 2"     "$(tmux list-windows -t s -F '#I' | paste -sd' ' -)"
 check "bar at the bottom by default"         bottom    "$(opt status-position)"
-check "no clock / hostname on the right"     '│'       "$(opt status-right)"
-check "left side is just the box edge"       '│'       "$(opt status-left)"
+check "no clock / hostname on the right"     '#[fg=blue]│#[fg=default]' "$(opt status-right)"
+check "left side is just the box edge"       '#[fg=blue]│#[fg=default]' "$(opt status-left)"
+check "box edges are blue by default" 1 "$(opt 'status-format[0]' | grep -c '^#\[align=left fg=blue\]┌')"
 check "bar is 3 rows (a box)"                3         "$(opt status)"
 
 # What you actually see: attach a client to the private server from INSIDE a
@@ -76,8 +77,9 @@ check "long tab names are cut at 16 chars" \
 # --- keys: ⌥1–9 jump, ⌥t opens a tab in the current folder ---
 check "⌥ 1 jumps to tab 1" "select-window -t :1" "$(tmux list-keys -T root M-1 | sed 's/.*M-1 *//')"
 check "⌥ 9 jumps to tab 9" "select-window -t :9" "$(tmux list-keys -T root M-9 | sed 's/.*M-9 *//')"
-check "⌥ t opens a new tab here" 'new-window -c "#{pane_current_path}"' \
-	"$(tmux list-keys -T root M-t | sed 's/.*M-t *//')"
+check "⌥ t opens a new tab here, then asks for its name" \
+	'new-window -c "#{pane_current_path}" \; command-prompt -p "name this tab:"' \
+	"$(tmux list-keys -T root M-t | sed 's/.*M-t *//; s/:" .*/:"/')"
 tmux select-window -t s:1
 tmux select-window -t :2
 check "jumping to tab 2 works" 2 "$(tmux display -p -t s '#I')"
@@ -116,11 +118,34 @@ check "answering n keeps the tab"              "one two three" "$(tabs)"
 press M-w
 press y
 check "answering y closes the tab"             "one two" "$(tabs)"
+press M-t
+check "⌥ t asks for the new tab's name" 1 \
+	"$(tmux -L outer capture-pane -p -t keys | grep -c 'name this tab:')"
+press -l "it's api, a\\b x}y"
+press Enter
+check "the typed name sticks (spaces, quotes, commas)" "one two it's api, a\\b x}y" "$(tabs)"
+check "a named tab keeps its name"             off "$(tmux show -wv -t s automatic-rename)"
+press M-t
+press Enter
+check "Enter on an empty name keeps tmux's own name" on "$(tmux show -wv -t s automatic-rename)"
+check "...so the tab is named after its program" "$(tmux display -p -t s '#{pane_current_command}')" "$(at)"
+press M-t
+press -l zzz
+press Escape
+sleep 0.5
+check "Escape cancels: tab opens, automatic name" 1 "$(tmux display -p -t s '#{automatic-rename}')"
+check "...and the typed text is not used"     "one two it's api, a\\b x}y $(at) $(at)" "$(tabs)"
 tmux -L outer kill-session -t keys
 
 # --- @emux-tabs-position 'top' ---
 fresh top ''
 check "@emux-tabs-position top moves the bar up" top "$(opt status-position)"
+
+# --- @emux-tabs-border colors the box ---
+tmux set -g @emux-tabs-border colour208
+bash "$here/emux.tmux"
+check "@emux-tabs-border colors the sides" '#[fg=colour208]│#[fg=default]' "$(opt status-left)"
+check "@emux-tabs-border colors the edges" 1 "$(opt 'status-format[2]' | grep -c '^#\[align=left fg=colour208\]└')"
 
 # --- @emux-tabs 'off' keeps your own bar style, but numbering + keys still apply ---
 fresh '' off
