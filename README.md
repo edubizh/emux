@@ -245,7 +245,8 @@ One command opens a window with **BTC, ETH and SOL** side by side:
 ```
 
 Inside tmux it opens a new window named `b3`; run it again and it jumps back
-to that window instead of opening a second set of feeds. Outside tmux it
+to that window instead of opening a second set of feeds (it knows its own
+window by a hidden tag, so a tab you named `b3` yourself doesn't get in the way). Outside tmux it
 creates (or re-attaches) a session named `b3`. Close the window and every
 tile shuts down with it.
 

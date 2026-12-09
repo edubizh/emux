@@ -25,6 +25,13 @@ v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
   - Tabs now count from **1** and renumber when one closes (existing windows
     are renumbered on load), so tmux's own `Ctrl-b 0` no longer has a target.
 
+### Fixed
+- `emux b3` did nothing when you already had a tab named `b3` (say, one you
+  named with `⌥ t`): it took any window called `b3` for its own and just
+  switched to it. It now marks the window it opens and only reuses that one,
+  so your own `b3` tab — or a `b3` session emux didn't make — is left alone and
+  the real BTC / ETH / SOL window opens beside it.
+
 ## [0.3.0] - 2026-12-08
 
 ### Added
