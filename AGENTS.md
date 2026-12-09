@@ -8,6 +8,8 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
   breaking change (`feat!`) — a MINOR bump while emux is 0.x, MAJOR after 1.0.
 - NEVER commit directly to `main`. Branch → PR → squash-merge only.
 - Don't bump the version per change — only at a deliberate release.
+- NEVER add `Co-Authored-By:` or "Generated with …" trailers (or any AI
+  attribution) to commits, PRs or tags — the history is the author's alone.
 
 ## Before any change
 - PR title must be a Conventional Commit (`feat` / `fix` / `docs` / `chore` / …).
