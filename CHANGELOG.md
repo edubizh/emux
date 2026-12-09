@@ -7,6 +7,12 @@ All notable changes to emux are documented here. The format is based on
 ## [Unreleased]
 
 ### Added
+- `emux b3` — one command opens the **big 3** window: BTC full-height on the
+  left, ETH and SOL stacked on the right, each a live `emux-ticker` tile. Inside
+  tmux it opens a `b3` window (or jumps to the existing one, so feeds never
+  double up); outside tmux it creates or re-attaches a `b3` session. Powered by
+  `bin/emux`, a small front door that passes anything else straight to the
+  ticker (`emux btcusd`), so it can sit on your PATH as `emux`.
 - `⌥ q` / `⌥ Shift q` — **move the current pane one slot clockwise /
   counter-clockwise** (swap it with the neighbouring pane and follow it): the
   "move" twin of `⌥ Tab`, using the same clockwise order. Repeated presses walk
