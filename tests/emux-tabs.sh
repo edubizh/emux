@@ -81,6 +81,42 @@ check "⌥ t opens a new tab here" 'new-window -c "#{pane_current_path}"' \
 tmux select-window -t s:1
 tmux select-window -t :2
 check "jumping to tab 2 works" 2 "$(tmux display -p -t s '#I')"
+check "⌥ n goes to the next tab"     next-window     "$(tmux list-keys -T root M-n | sed 's/.*M-n *//')"
+check "⌥ b goes back a tab"          previous-window "$(tmux list-keys -T root M-b | sed 's/.*M-b *//')"
+tmux next-window -t s
+check "next from the last tab wraps to tab 1" 1 "$(tmux display -p -t s '#I')"
+tmux previous-window -t s
+check "back from tab 1 wraps to the last tab" 2 "$(tmux display -p -t s '#I')"
+
+# --- real keypresses: a client inside a second private tmux, typed into ---
+tmux kill-server 2>/dev/null
+tmux -f /dev/null new-session -d -s s -x 80 -y 20 -n one 'sleep 300'
+tmux new-window -d -t s -n two 'sleep 300'
+tmux new-window -d -t s -n three 'sleep 300'
+bash "$here/emux.tmux"
+tmux -L outer -f /dev/null new-session -d -s keys -x 80 -y 12 \
+	"TMUX= TMUX_TMPDIR='$work' tmux attach -t s"
+sleep 1
+press() { tmux -L outer send-keys -t keys "$@"; sleep 0.5; }
+tabs() { tmux list-windows -t s -F '#W' | paste -sd' ' -; }
+at() { tmux display -p -t s '#W'; }
+
+press M-1
+check "pressing ⌥ 1 jumps to tab 1"            one   "$(at)"
+press M-n
+check "pressing ⌥ n goes to the next tab"      two   "$(at)"
+press M-b
+press M-b
+check "pressing ⌥ b twice wraps to the last"   three "$(at)"
+press M-w
+check "⌥ w asks before closing" 1 \
+	"$(tmux -L outer capture-pane -p -t keys | grep -c 'close tab "three"? (y/n)')"
+press n
+check "answering n keeps the tab"              "one two three" "$(tabs)"
+press M-w
+press y
+check "answering y closes the tab"             "one two" "$(tabs)"
+tmux -L outer kill-session -t keys
 
 # --- @emux-tabs-position 'top' ---
 fresh top ''
