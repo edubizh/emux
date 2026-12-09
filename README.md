@@ -56,6 +56,30 @@ New panes open in the current pane's working directory.
 | `⌥ q` | **Move** the current pane clockwise (swap + follow) — tap to walk it around the grid |
 | `⌥ ⇧ q` | **Move** the current pane **counter-clockwise** |
 
+### Tabs
+| Keys | Action |
+|------|--------|
+| `⌥ 1` … `⌥ 9` | Jump to tab 1–9 |
+| `⌥ t` | New tab, in the current pane's folder |
+
+A tab is a tmux **window**: it fills the screen, and the bar lists them all.
+emux turns that bar into a plain tab strip — the current tab is bold white on
+blue, the rest are in your normal text color, and there is no clock or
+hostname:
+
+```
+ 1 claude  2 b3  3 zsh
+```
+
+Tabs count from **1** (so `⌥ 1` is the first one) and renumber when one
+closes. tmux names each tab after the program running in it; rename one with
+`Ctrl-b ,`. Options, in `~/.tmux.conf` before TPM's `run` line:
+
+```tmux
+set -g @emux-tabs-position 'top'   # bar at the top (default: bottom)
+set -g @emux-tabs 'off'            # keep your own bar style (the keys still work)
+```
+
 ### Resize panes
 | Keys | Action |
 |------|--------|
