@@ -14,8 +14,9 @@ Working copy: `~/emux` · installed plugin: `~/.tmux/plugins/emux`
 ## Prime rule
 A bugfix makes a binding behave as it was *meant* to — the keys stay the same, so
 it's a `fix` (patch), not a version-breaking change. If the "fix" would actually
-change what an existing key *does* (break muscle memory), STOP: that's a MAJOR
-change — flag it, don't sneak it in. Never commit to `main`; everything via a PR.
+change what an existing key *does* (break muscle memory), STOP: that's a
+breaking change (`feat!`; MINOR while 0.x, MAJOR after 1.0) — flag it, don't
+sneak it in. Never commit to `main`; everything via a PR.
 
 ## Pipeline
 

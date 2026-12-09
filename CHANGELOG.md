@@ -2,7 +2,13 @@
 
 All notable changes to emux are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and emux adheres to
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While emux is in
+initial development (0.x), a new feature or a change to an existing binding
+bumps the MINOR number and a fix bumps the PATCH number; 1.0.0 will mark the
+binding set as settled.
+
+Releases were renumbered on 2026-12-08: v1.0.0 is now v0.1.0 and v1.1.0 is now
+v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
 
 ## [Unreleased]
 
@@ -47,7 +53,7 @@ All notable changes to emux are documented here. The format is based on
   so teardown runs outside the trap. Covered by `tests/emux-ticker-teardown.sh`
   (close / `q` / Ctrl-C, offline, on a private tmux server).
 
-## [1.1.0] - 2026-11-12
+## [0.2.0] - 2026-11-12
 
 ### Added
 - `bin/emux-ticker <PAIR>` — a live crypto price dashboard for a single pane: a
@@ -78,10 +84,9 @@ All notable changes to emux are documented here. The format is based on
   `bind-key` command early (`unknown key: M-`), so only `⌥ '` (resize right)
   ever installed. Escaping it (`M-\;`) registers the binding.
 
-## [1.0.0] - 2026-10-22
+## [0.1.0] - 2026-10-22
 
-First stable release. The binding set below is now a public contract — changing
-any of it requires a major bump.
+First release.
 
 ### Added
 - Prefix-free pane **splitting**: `⌥ ,` (stacked) and `⌥ .` (side by side),
@@ -98,6 +103,6 @@ any of it requires a major bump.
 - Project docs: `README`, `CONTRIBUTING`, this changelog, PR template, and an
   MIT `LICENSE`.
 
-[Unreleased]: https://github.com/edubizh/emux/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/edubizh/emux/releases/tag/v1.1.0
-[1.0.0]: https://github.com/edubizh/emux/releases/tag/v1.0.0
+[Unreleased]: https://github.com/edubizh/emux/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/edubizh/emux/releases/tag/v0.2.0
+[0.1.0]: https://github.com/edubizh/emux/releases/tag/v0.1.0

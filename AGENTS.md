@@ -4,7 +4,8 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
 **The keybindings are the public API. Muscle memory is the product.**
 
 ## Must-nots
-- NEVER change or remove an existing binding without a MAJOR version bump.
+- NEVER change or remove an existing binding without a deliberate, flagged
+  breaking change (`feat!`) — a MINOR bump while emux is 0.x, MAJOR after 1.0.
 - NEVER commit directly to `main`. Branch → PR → squash-merge only.
 - Don't bump the version per change — only at a deliberate release.
 

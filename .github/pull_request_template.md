@@ -6,7 +6,7 @@
 
 - [ ] `fix` — bug in existing behavior (patch)
 - [ ] `feat` — new binding/capability (minor)
-- [ ] **breaking** — changes or removes an existing binding (major)
+- [ ] **breaking** — changes or removes an existing binding (minor while 0.x, major after 1.0)
 - [ ] `docs` / `refactor` / `chore` — no version impact
 
 ## Checklist

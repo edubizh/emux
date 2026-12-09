@@ -229,12 +229,14 @@ ln -s ~/.tmux/plugins/emux/bin/emux ~/.local/bin/emux
 
 ## Versioning
 
-emux follows [Semantic Versioning](https://semver.org). The keybindings are the
-public API: a **major** bump changes or removes an existing binding, a **minor**
-adds one, and a **patch** is a fix or docs change. Want a frozen set? Pin a tag:
+emux follows [Semantic Versioning](https://semver.org) and is in initial
+development (**0.x**). The keybindings are the public API: a **minor** bump adds
+a binding or (rarely, and called out) changes one, and a **patch** is a fix or
+docs change. 1.0.0 will mean the binding set is settled. Want a frozen set? Pin
+a tag:
 
 ```tmux
-set -g @plugin 'edubizh/emux#v1.0.0'
+set -g @plugin 'edubizh/emux#v0.2.0'
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed and when.
