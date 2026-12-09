@@ -16,8 +16,10 @@ All notable changes to emux are documented here. The format is based on
 - `⌥ q` / `⌥ Shift q` — **move the current pane one slot clockwise /
   counter-clockwise** (swap it with the neighbouring pane and follow it): the
   "move" twin of `⌥ Tab`, using the same clockwise order. Repeated presses walk
-  the pane around the grid — handy for arranging `emux-ticker` panes. Powered by
-  `bin/emux-pane-cycle`'s `move` mode.
+  the pane around the grid — handy for arranging `emux-ticker` panes — and a lap
+  always visits every slot, even when panes line up (e.g. a stacked column), so
+  it never gets stuck swapping the same two. Powered by `bin/emux-pane-cycle`'s
+  `move` mode.
 - `emux-ticker` grew from a price readout into a **scanner tile**:
   - the body **toggles between a 24h price chart and a live order book** — press
     `Tab` / `Space` (or `c` for chart, `o` for book; `q` quits). The chart is a
