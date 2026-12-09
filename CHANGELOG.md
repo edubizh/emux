@@ -27,6 +27,18 @@ All notable changes to emux are documented here. The format is based on
   - prices drop the `$` prefix for non-USD-quoted pairs (e.g. `ethbtc`), so every
     Gemini pair renders correctly.
 
+### Fixed
+- `emux-ticker` no longer leaks its feeds when its pane is closed. Closing a
+  pane (or its window/session) when the ticker was the pane's own command left
+  the websocket feeds frozen-but-connected and the ticker itself spinning on a
+  CPU core, deaf to Ctrl-C. Two causes: the dead tty's failed writes stayed in
+  bash's output buffer and leaked into every `$(…)` of the teardown, so it
+  chased escape codes instead of PIDs; and teardown ran inside the signal trap,
+  where bash 3.2's `read -t` timeout could abort it halfway. Teardown now
+  flushes that buffer to `/dev/null` first, and a signal only raises a quit flag
+  so teardown runs outside the trap. Covered by `tests/emux-ticker-teardown.sh`
+  (close / `q` / Ctrl-C, offline, on a private tmux server).
+
 ## [1.1.0] - 2026-11-12
 
 ### Added
