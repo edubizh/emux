@@ -1,0 +1,2 @@
+Name       Mtu   Network       Address            Ipkts Ierrs     Ibytes    Opkts Oerrs     Obytes  Coll
+en0        1500  <Link#11>   06:aa:bb:cc:dd:ee 28071403     0 30450067220  6802487     0 2065677739     0

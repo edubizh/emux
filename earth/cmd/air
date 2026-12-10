@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# air — every Wi-Fi network your Mac can hear, in full: name (when macOS
+# shows it), channel, band, width, Wi-Fi mode and security; open ones in red.
+# Listening only. Uses the window's latest reading when there is one.
+set -u
+# shellcheck source=earth/lib.sh
+. "${EARTH_HOME:-${0%/*}/..}/lib.sh"
+if ! slurp "${EARTH_STORE:-/nonexistent}/sp"; then
+	printf '  %slistening for Wi-Fi… (about 6 seconds)%s\n' "$C_DIM" "$C_RST"
+	get sp system_profiler SPAirPortDataType
+fi
+sp_parse "$REPLY"
+
+col() { pad "$1" "$2"; printf '%s' "$REPLY"; }
+printf '\n  %sAIR%s  %s%d networks heard%s\n\n' "$C_HEAD" "$C_RST" "$C_LBL" "$air_n" "$C_RST"
+printf '  %s' "$C_DIM"
+col NAME 24; col CHANNEL 9; col BAND 9; col WIDTH 8; col MODE 18; col SECURITY 22
+printf 'SIGNAL / NOISE%s\n' "$C_RST"
+for pass in you open rest; do
+	for ((i = 0; i < air_n; i++)); do
+		sec_short "${AS[i]}"
+		case $pass in
+		you) [ "${AY[i]}" = 1 ] || continue ;;
+		open) [ "${AY[i]}" = 0 ] && [ "$OPEN" = 1 ] || continue ;;
+		rest) [ "${AY[i]}" = 0 ] && [ "$OPEN" = 0 ] || continue ;;
+		esac
+		printf '  '
+		case ${AN[i]} in '<redacted>' | '') printf '%s' "$C_DIM"; col hidden 24 ;; *) printf '%s' "$C_VAL"; col "${AN[i]}" 24 ;; esac
+		printf '%s' "$C_VAL"
+		col "${AC[i]}" 9; col "${AB[i]} GHz" 9; col "${AW[i]} MHz" 8; col "${AM[i]}" 18
+		if [ "$OPEN" = 1 ]; then
+			printf '%s' "$C_BAD"
+			if [ "${AS[i]}" = None ]; then col 'open — no password' 22; else col "${AS[i]}" 22; fi
+		else
+			col "${AS[i]}" 22
+		fi
+		printf '%s%s' "$C_DIM" "${AG[i]:-—}"
+		[ "${AY[i]}" = 1 ] && printf '  %s◂ you' "$C_HEAD"
+		printf '%s\n' "$C_RST"
+	done
+done
+printf '\n  %snames show only if macOS allows it; signal is only reported for your own network%s\n\n' "$C_DIM" "$C_RST"

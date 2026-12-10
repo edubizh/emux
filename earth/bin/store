@@ -1,0 +1,42 @@
+#!/bin/sh
+# earth/bin/store <dir> — the user side of a collector's pipe.
+#
+# Reads the "@@ <name> … @@" records `collect` prints and saves each one as
+# <dir>/<name>, replacing it in one step (write a temp file, then rename) so a
+# pane never reads half a record. <dir> is a private (700) temp dir the gate
+# made. When the pipe closes it removes what it saved, and the dir once empty.
+
+dir=${1:-}
+[ -d "$dir" ] || { echo "usage: store <dir>" >&2; exit 2; }
+
+saved=''
+cleanup() {
+	for f in $saved; do rm -f "$dir/$f"; done
+	rm -f "$dir"/.*.tmp # any record cut off mid-way
+	# Only a store that saved something tidies the shared dir: one whose
+	# collector never started must not pull the dir from under the others.
+	[ -n "$saved" ] && rmdir "$dir" 2>/dev/null
+}
+trap cleanup EXIT
+trap 'exit 0' HUP INT TERM
+
+name=''
+while IFS= read -r line; do
+	case $line in
+	'@@ '*)
+		name=${line#@@ }
+		case $name in '' | *[!a-z]*) name='' ;; esac # a plain name, never a path
+		[ -n "$name" ] && { : >"$dir/.$name.tmp" 2>/dev/null || name=''; }
+		;;
+	'@@')
+		if [ -n "$name" ]; then
+			mv -f "$dir/.$name.tmp" "$dir/$name"
+			case " $saved " in *" $name "*) ;; *) saved="$saved $name" ;; esac
+		fi
+		name=''
+		;;
+	*)
+		[ -n "$name" ] && printf '%s\n' "$line" >>"$dir/.$name.tmp"
+		;;
+	esac
+done

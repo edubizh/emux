@@ -1,0 +1,69 @@
+#!/bin/sh
+# earth/bin/collect — the only part of emux earth that runs as root (via sudo).
+#
+# It is read-only on purpose: it runs Apple's own tools and prints what they
+# say, framed as records, to stdout — it never writes a file. The user-side
+# `store` reads that pipe and saves each record. Keeping root this small means
+# the password unlocks readings, not power.
+#
+#   collect wifi <pid>   `wdutil info` every 3s   (Wi-Fi name, router ID, …)
+#   collect cpu  <pid>   `powermetrics` every 2s  (per-core load, power)
+#   collect slow <pid>   `system_profiler` every 30s (nearby Wi-Fi, Bluetooth,
+#                        battery health)
+#
+# It stops when <pid> (the searcher shell) is gone or when its pipe closes, so
+# closing the emux earth window ends it.
+#
+# Record format:   @@ <name>        then the tool's raw output, then   @@
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+
+what=${1:-}
+watch=${2:-}
+case $watch in '' | *[!0-9]*) echo "usage: collect <wifi|cpu|slow> <pid>" >&2; exit 2 ;; esac
+
+alive() { kill -0 "$watch" 2>/dev/null; }
+
+# record <name> <command…> — print one framed record; a closed pipe ends us.
+record() {
+	name=$1
+	shift
+	out=$("$@" 2>&1)
+	printf '@@ %s\n%s\n@@\n' "$name" "$out" || exit 0
+}
+
+# rest <seconds> — wait, but notice within a second if the searcher is gone.
+rest() {
+	i=0
+	while [ "$i" -lt "$1" ]; do
+		alive || exit 0
+		sleep 1
+		i=$((i + 1))
+	done
+}
+
+case $what in
+wifi)
+	while alive; do
+		record wdutil wdutil info
+		rest 3
+	done
+	;;
+cpu)
+	while alive; do
+		record pm powermetrics -n 1 -i 1000 --samplers cpu_power,gpu_power
+		rest 1
+	done
+	;;
+slow)
+	while alive; do
+		record sp system_profiler SPAirPortDataType SPBluetoothDataType SPPowerDataType
+		rest 30
+	done
+	;;
+*)
+	echo "usage: collect <wifi|cpu|slow> <pid>" >&2
+	exit 2
+	;;
+esac

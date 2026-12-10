@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# earth/bin/device <store-dir> — the DEVICE pane: this Mac, live.
+#
+#   CPU / GPU / MEMORY load bars, every core (fast and efficient), heat, power,
+#   memory pressure + swap, battery, uptime and a one-minute CPU history.
+#
+# Its clock is `iostat` (one second of CPU sampling per frame). Per-core load,
+# power and GPU clock come from the root `powermetrics` record in the store dir;
+# CPU/GPU temperatures need `macmon` (optional, `brew install macmon`).
+set -u
+here=${0%/*}
+# shellcheck source=earth/lib.sh
+. "$here/../lib.sh"
+store=${1:-}
+
+# --- once: what this Mac is -----------------------------------------------------
+model='' chip='' ram='' gpu_cores='' nfast='' neff=''
+get hw system_profiler SPHardwareDataType SPDisplaysDataType
+gfx=0
+while IFS= read -r l; do
+	case $l in
+	*'Graphics/Displays:'*) gfx=1 ;;
+	*'Model Name: '*) model=${l#*: } ;;
+	*'Chip: '*) [ "$gfx" = 0 ] && chip=${l#*: } ;;
+	*'Memory: '*) [ "$gfx" = 0 ] && [ -z "$ram" ] && ram=${l#*: } ;;
+	*'Total Number of Cores: '*)
+		if [ "$gfx" = 1 ]; then
+			gpu_cores=${l#*: }
+		else
+			re='\(([0-9]+) [Pp]erformance and ([0-9]+) [Ee]fficiency'
+			[[ $l =~ $re ]] && nfast=${BASH_REMATCH[1]} neff=${BASH_REMATCH[2]}
+		fi
+		;;
+	esac
+done <<EOF
+$REPLY
+EOF
+get boot sysctl -n kern.boottime
+re='sec = ([0-9]+)'
+boot=0
+[[ $REPLY =~ $re ]] && boot=${BASH_REMATCH[1]}
+get now date +%s
+now0=${REPLY:-0}
+
+# --- readings (kept last-good, so a slow tool never blanks a line) -------------
+cpu='' load='' gpu='' hist=''
+mem_used=0 mem_total=0 swap='' pressure=''
+therm='' bat_pct='' bat_state='' bat_left='' bat_temp='' bat_cycles='' bat_health=''
+t_cpu='' t_gpu=''
+pm_fast='' pm_eff='' f_fast='' f_eff='' f_gpu='' w_all='' w_cpu='' w_gpu=''
+has_macmon=0
+[ -z "${EARTH_FIX:-}" ] && command -v macmon >/dev/null 2>&1 && has_macmon=1
+[ -n "${EARTH_FIX:-}" ] && [ -f "$EARTH_FIX/macmon" ] && has_macmon=1
+
+read_cpu() { # iostat: the second sample is the last two seconds
+	get iostat iostat -n0 -c 2 -w 2
+	local l us sy
+	while IFS= read -r l; do
+		# shellcheck disable=SC2086 # split the columns
+		set -- $l
+		case ${1:-} in '' | *[!0-9]*) continue ;; esac
+		us=$1 sy=$2 load=${4:-}
+	done <<EOF
+$REPLY
+EOF
+	[ -n "${us:-}" ] && cpu=$((us + sy))
+	[ -n "$cpu" ] && hist="$hist $cpu"
+}
+
+read_gpu() {
+	get gpu ioreg -r -d 1 -c IOAccelerator
+	local re='"Device Utilization %"=([0-9]+)'
+	[[ $REPLY =~ $re ]] && gpu=${BASH_REMATCH[1]}
+}
+
+read_mem() {
+	get vmstat vm_stat
+	local l page=16384 anon=0 purge=0 wired=0 comp=0 active=0 re='page size of ([0-9]+)'
+	[[ $REPLY =~ $re ]] && page=${BASH_REMATCH[1]}
+	while IFS= read -r l; do
+		case $l in
+		'Anonymous pages:'*) int "${l##* }"; anon=$REPLY ;;
+		'Pages purgeable:'*) int "${l##* }"; purge=$REPLY ;;
+		'Pages wired down:'*) int "${l##* }"; wired=$REPLY ;;
+		'Pages occupied by compressor:'*) int "${l##* }"; comp=$REPLY ;;
+		'Pages active:'*) int "${l##* }"; active=$REPLY ;;
+		esac
+	done <<EOF
+$REPLY
+EOF
+	[ "$anon" -eq 0 ] && anon=$active
+	mem_used=$(((anon - purge + wired + comp) * page))
+	get memsys sysctl -n hw.memsize vm.swapusage kern.memorystatus_vm_pressure_level
+	local n=0
+	while IFS= read -r l; do
+		n=$((n + 1))
+		case $n in
+		1) int "$l"; mem_total=$REPLY ;;
+		2) re='used = ([0-9]+)'; [[ $l =~ $re ]] && swap=${BASH_REMATCH[1]} ;; # MB
+		3) pressure=$l ;;
+		esac
+	done <<EOF
+$REPLY
+EOF
+}
+
+read_heat() {
+	get therm notifyutil -g com.apple.system.thermalpressurelevel
+	therm=${REPLY##* }
+	if [ "$has_macmon" = 1 ]; then
+		get macmon macmon pipe -s 1 -i 200
+		local js=$REPLY re='"cpu_temp_avg":([0-9.]+)' re2='"gpu_temp_avg":([0-9.]+)'
+		[[ $js =~ $re ]] && { int "${BASH_REMATCH[1]}"; t_cpu=$REPLY; }
+		[[ $js =~ $re2 ]] && { int "${BASH_REMATCH[1]}"; t_gpu=$REPLY; }
+	fi
+}
+
+read_battery() {
+	get pmset pmset -g batt
+	local re='([0-9]+)%; ([^;]+); ([0-9]+:[0-9]+|\(no estimate\))'
+	if [[ $REPLY =~ $re ]]; then
+		bat_pct=${BASH_REMATCH[1]} bat_state=${BASH_REMATCH[2]} bat_left=${BASH_REMATCH[3]}
+	fi
+	get batio ioreg -rn AppleSmartBattery
+	re='"Temperature" = ([0-9]+)'
+	[[ $REPLY =~ $re ]] && bat_temp=$((BASH_REMATCH[1] / 100))
+	re='"CycleCount" = ([0-9]+)'
+	[[ $REPLY =~ $re ]] && bat_cycles=${BASH_REMATCH[1]}
+}
+
+read_store() { # the root powermetrics record, and battery health from system_profiler
+	# Plain pattern matching, no regex: this runs every frame.
+	local l c='' fast='' eff='' v
+	if [ -r "$store/pm" ]; then
+		while IFS= read -r l; do
+			case $l in
+			[EP]*'-Cluster HW active frequency: '*)
+				c=${l:0:1} v=${l##*: }
+				if [ "$c" = P ]; then f_fast=${v%% *}; else f_eff=${v%% *}; fi
+				;;
+			'CPU '[0-9]*' active residency: '*)
+				v=${l#*residency: } v=${v%%\%*} v=${v%%.*} v=${v// /}
+				if [ "$c" = P ]; then fast="$fast $v"; else eff="$eff $v"; fi
+				;;
+			'CPU Power: '*) v=${l#*: } w_cpu=${v%% *} ;;
+			'GPU Power: '*) v=${l#*: } w_gpu=${v%% *} ;;
+			'Combined Power'*) v=${l##*: } w_all=${v%% *} ;;
+			'GPU HW active frequency: '*) v=${l#*: } f_gpu=${v%% *} ;;
+			esac
+		done <"$store/pm"
+		[ -n "$fast" ] && pm_fast=$fast
+		[ -n "$eff" ] && pm_eff=$eff
+	fi
+	if [ -z "$bat_health" ] && [ -r "$store/sp" ]; then
+		while IFS= read -r l; do
+			case $l in *'Maximum Capacity: '*) bat_health=${l##*: } ;; esac
+		done <"$store/sp"
+	fi
+}
+
+# watts <mW> — REPLY = "6.8"
+watts() { dec1 "$1" 1000; }
+
+# loadrow <label> <percent> <tail> — "LABEL   37%  ██████░░░░░   tail"
+loadrow() {
+	local p=$2 tw=12 bw
+	# label + "100%" + 2 + bar + 2 + tail fills the line, less both margins
+	bw=$((COLS - 2 - LW - 8 - tw))
+	[ "$bw" -lt 4 ] && bw=4
+	lpad "${p:-—}%" 4
+	[ -z "$p" ] && REPLY='   —'
+	local pct=$REPLY
+	bar "${p:-0}" "$bw"
+	local b=$REPLY
+	pad "$1" "$LW"
+	f_add "$C_LBL$REPLY$C_VAL$pct$C_RST  $b  $C_DIM$3$C_RST"
+}
+
+# corerow <label> <count> <name> <"per-core loads"> <MHz> — the strips of
+# both rows are padded to the same width so their clock speeds line up.
+corerow() {
+	local s='' f='' n=${nfast:-0}
+	[ "${neff:-0}" -gt "$n" ] && n=$neff
+	if [ -n "$4" ]; then
+		spark "$4" 0 100
+		pad "$REPLY" "$n"
+		s=$REPLY
+	fi
+	if [ -n "$5" ]; then dec1 "$5" 1000; f="$REPLY GHz"; fi
+	pad "$1" "$LW"
+	local lab=$REPLY
+	pad "$2 $3" 13
+	f_add "$C_LBL$lab$C_VAL$REPLY$C_RST$C_VAL$s$C_RST${f:+   $C_DIM$f$C_RST}"
+}
+
+render() {
+	f_begin
+	local title=${model:-Mac}
+	[ -n "$chip" ] && title="$title · $chip"
+	[ -n "$ram" ] && title="$title · $ram"
+	fit "$title" $((COLS - 2))
+	f_add "$C_HEAD$REPLY$C_RST"
+	f_gap
+
+	local tail=''
+	[ -n "$load" ] && tail="load $load"
+	loadrow CPU "$cpu" "$tail"
+	if [ -n "$pm_fast$pm_eff" ]; then # every core, live (root reading)
+		corerow CORES "${nfast:-?}" fast "$pm_fast" "$f_fast"
+		corerow '' "${neff:-?}" efficient "$pm_eff" "$f_eff"
+	elif [ -n "$nfast$neff" ]; then
+		f_row CORES "${nfast:-?} fast   ${C_LBL}·$C_VAL   ${neff:-?} efficient"
+	fi
+	tail=''
+	[ -n "$gpu_cores" ] && tail="$gpu_cores cores"
+	[ -n "$f_gpu" ] && [ "$f_gpu" -gt 0 ] && tail="$f_gpu MHz"
+	loadrow GPU "$gpu" "$tail"
+	local mp=''
+	if [ "$mem_total" -gt 0 ]; then
+		mp=$((mem_used * 100 / mem_total))
+		dec1 "$mem_used" 1073741824
+		tail="$REPLY / $((mem_total / 1073741824)) GB"
+	fi
+	loadrow MEMORY "$mp" "$tail"
+	f_gap
+
+	# HEAT: macOS's own thermal verdict, then whatever temperatures we have.
+	local h v
+	case $therm in
+	0) h="${C_VAL}normal" ;;
+	1) h="${C_VAL}warm" ;;
+	2) h="${C_BAD}hot · slowing down" ;;
+	3 | 4) h="${C_BAD}very hot" ;;
+	*) h="${C_DIM}—" ;;
+	esac
+	v=''
+	[ -n "$t_cpu" ] && v="$v   ${C_LBL}cpu $C_VAL${t_cpu}°C"
+	[ -n "$t_gpu" ] && v="$v   ${C_LBL}gpu $C_VAL${t_gpu}°C"
+	[ -n "$bat_temp" ] && v="$v   ${C_LBL}battery $C_VAL${bat_temp}°C"
+	f_row HEAT "$h$C_RST$v"
+	if [ -n "$w_all$w_cpu" ]; then
+		watts "${w_all:-$w_cpu}"
+		v="$REPLY W"
+		h=''
+		if [ -n "$w_cpu" ]; then watts "$w_cpu"; h="${C_LBL}cpu $C_VAL$REPLY"; fi
+		if [ -n "$w_gpu" ]; then watts "$w_gpu"; h="$h   ${C_LBL}gpu $C_VAL$REPLY"; fi
+		f_row POWER "$v   $h"
+	fi
+	case $pressure in
+	1) h="${C_VAL}normal" ;;
+	2) h="${C_BAD}high" ;;
+	4) h="${C_BAD}critical" ;;
+	*) h="${C_DIM}—" ;;
+	esac
+	v=''
+	if [ -n "$swap" ]; then
+		bytes $((swap * 1048576))
+		v="   ${C_LBL}swap $C_VAL$REPLY"
+	fi
+	f_row PRESSURE "$h$C_RST$v"
+
+	v=''
+	if [ -n "$bat_pct" ]; then
+		v="$bat_pct%"
+		case $bat_state in
+		charging) v="$v   ${C_LBL}charging" ;;
+		discharging) v="$v   ${C_LBL}on battery" ;;
+		charged) v="$v   ${C_LBL}charged" ;;
+		*) v="$v   ${C_LBL}plugged in" ;;
+		esac
+		case $bat_left in
+		*:*) [ "$bat_left" != 0:00 ] && v="$v   $C_VAL${bat_left%:*}h${bat_left#*:}m ${C_LBL}left" ;;
+		esac
+		f_row BATTERY "$v"
+	fi
+	if [ -n "$bat_health$bat_cycles" ]; then
+		v=''
+		[ -n "$bat_health" ] && v="$bat_health   "
+		[ -n "$bat_cycles" ] && v="$v$bat_cycles ${C_LBL}charge cycles"
+		f_row HEALTH "$v"
+	fi
+	if [ "$boot" -gt 0 ] && [ "$now0" -gt 0 ]; then
+		span $((now0 + SECONDS - boot))
+		f_row UPTIME "$REPLY"
+	fi
+	f_gap
+
+	# CPU history, one sample a frame (2s), filling the line.
+	local w=$((COLS - 2 - LW)) n=0
+	# shellcheck disable=SC2086 # one sample per word
+	set -- $hist
+	n=$#
+	while [ "$n" -gt "$w" ]; do shift; n=$((n - 1)); done
+	hist=$*
+	if [ -n "$hist" ]; then
+		spark "$hist" 0 100
+		f_row HISTORY "$REPLY"
+	fi
+	f_end
+}
+
+earth_start
+n=0
+while running; do
+	read_cpu # ~2s: the frame clock
+	read_gpu
+	[ $((n % 2)) = 0 ] && read_mem
+	[ $((n % 5)) = 0 ] && read_heat
+	[ $((n % 15)) = 0 ] && read_battery
+	read_store
+	[ "$resized" = 1 ] && { resized=0; size; }
+	render
+	n=$((n + 1))
+done

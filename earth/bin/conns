@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# earth/bin/conns — the CONNECTIONS pane: every connection, by app.
+#
+#   TALKING OUT  each app with a live connection and where it goes (internet
+#                in amber, your own network marked "lan"); most connections first.
+#   OPEN DOORS   every port an app is listening on, and who can come in:
+#                the whole network (red) or only this Mac.
+#
+# `netstat -anv` gives the process id of every socket without root, and `ps`
+# turns ids into app names. Addresses are shown raw: looking up their names
+# would send DNS queries, and this pane only listens.
+set -u
+here=${0%/*}
+# shellcheck source=earth/lib.sh
+. "$here/../lib.sh"
+
+read_all() {
+	get conns sh -c 'ps -axo pid=,comm=; echo @@; netstat -anv -p tcp; echo @@; netstat -anv -p udp'
+	ROWSIN=$(printf '%s\n' "$REPLY" | awk '
+	function app(c,   i, n, p) {       # "/Applications/Slack.app/Contents/…" -> "Slack"
+		i = index(c, ".app/")
+		if (i) c = substr(c, 1, i - 1)
+		if (c !~ /\//) { sub(/ .*/, "", c); return c } # a process title: "claude bg-spare"
+		n = split(c, p, "/")
+		# ".../claude/versions/2.1.337" -> "claude": skip version-ish parts
+		while (n > 1 && (p[n] ~ /^[0-9][0-9.]*$/ || p[n] == "versions" || p[n] == "bin" || p[n] == "Current")) n--
+		return p[n]
+	}
+	function split_addr(a,   i) {      # "142.250.72.14.443" -> A=142.250.72.14 P=443
+		i = match(a, /\.[^.]*$/)
+		if (i) { A = substr(a, 1, i - 1); P = substr(a, i + 1) } else { A = a; P = "" }
+	}
+	function loopback(a) { return a ~ /^127\./ || a == "::1" || a ~ /^::ffff:127\./ }
+	function lan(a) {
+		return a ~ /^10\./ || a ~ /^192\.168\./ || a ~ /^172\.(1[6-9]|2[0-9]|3[01])\./ ||
+		       a ~ /^169\.254\./ || a ~ /^fe80/ || a ~ /^f[cd]/ ||
+		       a ~ /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./
+	}
+	BEGIN { part = 0; na = 0; nd = 0; total = 0 }
+	/^@@$/ { part++; next }
+	part == 0 {
+		pid = $1; c = $0; sub(/^ *[0-9]+ /, "", c)
+		name[pid] = app(c)
+		next
+	}
+	$1 ~ /^(tcp|udp)/ {
+		udp = ($1 ~ /^udp/)
+		if (udp) { st = ""; pid = $10 } else { st = $6; pid = $11 }
+		who = (pid in name) ? name[pid] : "system"
+		split_addr($4); la = A; lp = P
+		split_addr($5); ra = A; rp = P
+		if (!udp && st == "LISTEN") {
+			k = who SUBSEP lp
+			reach = loopback(la) ? "mac" : "net"
+			if (k in door) {      # same door on IPv4 + IPv6: any wildcard opens it
+				if (reach == "net") dr[door[k]] = "net"
+				next
+			}
+			door[k] = nd
+			dn[nd] = who; dp[nd] = lp; dr[nd] = reach; nd++
+			next
+		}
+		if ((!udp && st == "ESTABLISHED") || (udp && $5 != "*.*")) {
+			if (loopback(ra) || ra == "*") next
+			proto = udp ? (rp == "443" ? "quic" : "udp") : "tcp"
+			if (ra ~ /:$/) ra = ra "…"   # netstat cut a long IPv6 address short
+			k = who SUBSEP ra SUBSEP rp SUBSEP proto
+			if (k in seen) next
+			seen[k] = 1
+			if (!(who in cnt)) { apps[na++] = who; cnt[who] = 0 }
+			r = cnt[who]++
+			ca[who, r] = ra; cp[who, r] = rp; cx[who, r] = proto; cl[who, r] = lan(ra) ? "lan" : "net"
+			total++
+			if (lan(ra)) locals++
+		}
+	}
+	END {
+		# apps by connection count, most first (selection sort; a few dozen apps)
+		for (i = 0; i < na; i++) {
+			m = i
+			for (j = i + 1; j < na; j++) if (cnt[apps[j]] > cnt[apps[m]]) m = j
+			t = apps[i]; apps[i] = apps[m]; apps[m] = t
+		}
+		printf "S\t%d\t%d\t%d\n", total, na, locals + 0
+		for (i = 0; i < na; i++) {
+			a = apps[i]
+			printf "A\t%s\t%d\n", a, cnt[a]
+			for (r = 0; r < cnt[a]; r++) printf "R\t%s\t%s\t%s\t%s\n", ca[a, r], cp[a, r], cx[a, r], cl[a, r]
+		}
+		# doors: reachable from the network first
+		for (pass = 0; pass < 2; pass++)
+			for (i = 0; i < nd; i++)
+				if ((pass == 0 && dr[i] == "net") || (pass == 1 && dr[i] == "mac"))
+					printf "D\t%s\t%s\t%s\n", dn[i], dp[i], dr[i]
+	}')
+}
+
+render() {
+	f_begin
+	local total=0 napps=0 nlocal=0 ndoor=0 nnet=0 l kind a b c d
+	# First pass: counts, and the door list.
+	DN=() DP=() DR=() AC=()
+	local na=0
+	while IFS=$'\t' read -r kind a b c d; do
+		case $kind in
+		S) total=$a napps=$b nlocal=$c ;;
+		A) AC[na]=$b; na=$((na + 1)) ;;
+		D)
+			DN[ndoor]=$a DP[ndoor]=$b DR[ndoor]=$c
+			ndoor=$((ndoor + 1))
+			[ "$c" = net ] && nnet=$((nnet + 1))
+			;;
+		esac
+	done <<EOF
+$ROWSIN
+EOF
+	# Row budget: doors get up to ~40% of the pane, connections the rest.
+	local door_rows=$ndoor cap=$((ROWS * 40 / 100 - 3))
+	[ "$cap" -lt 3 ] && cap=3
+	[ "$door_rows" -gt "$cap" ] && door_rows=$cap
+	local conn_rows=$((ROWS - 2 - 1 - 3 - door_rows - 1))
+
+	local wa=20 wt=$((COLS - 2 - 2 - 20 - 7 - 6))
+	[ "$wt" -gt 40 ] && wt=40
+	[ "$wt" -lt 12 ] && wt=12
+	local note="$total live · $napps apps"
+	[ "$nlocal" -gt 0 ] && note="$note · $nlocal on your network"
+	f_head "TALKING OUT" "$note"
+	pad APP "$wa"
+	local h=$REPLY
+	pad TO "$wt"
+	f_add "  $C_DIM$h$REPLY PORT$C_RST"
+
+	# Rows per app: one each (busiest apps first), then the spare rows go round
+	# again to apps with more to show, up to 4. An app's last row carries "+N"
+	# for the rest, so a count never costs a line of its own.
+	[ "$napps" -gt "$conn_rows" ] && conn_rows=$((conn_rows - 1)) # room for "… more apps"
+	local i left=$conn_rows round
+	AL=()
+	for ((i = 0; i < na; i++)); do
+		AL[i]=0
+		[ "$left" -gt 0 ] && AL[i]=1 && left=$((left - 1))
+	done
+	for round in 2 3 4; do
+		for ((i = 0; i < na && left > 0; i++)); do
+			if [ "${AC[i]}" -ge "$round" ] && [ "${AL[i]}" = $((round - 1)) ]; then
+				AL[i]=$round
+				left=$((left - 1))
+			fi
+		done
+	done
+	local used=0 per=0 shown=0 cur='' cnt=0 apps_shown=0 who w t p tag more ai=-1
+	while IFS=$'\t' read -r kind a b c d; do
+		case $kind in
+		A) cur=$a cnt=$b shown=0 ai=$((ai + 1)) per=${AL[ai]:-0} ;;
+		R)
+			[ "$shown" -lt "$per" ] || continue
+			who=''
+			if [ "$shown" = 0 ]; then
+				who=$cur
+				apps_shown=$((apps_shown + 1))
+			fi
+			pad "$who" "$wa"
+			w=$REPLY
+			pad "$a" "$wt"
+			t=$REPLY
+			lpad "$b" 5
+			p=$REPLY
+			tag=''
+			[ "$c" != tcp ] && tag=" $c"
+			[ "$d" = lan ] && tag="$tag lan"
+			more=''
+			if [ "$cnt" -gt "$per" ] && [ "$shown" = $((per - 1)) ]; then
+				more="   ${C_LBL}+$((cnt - shown - 1))"
+			fi
+			if [ "$d" = lan ]; then
+				f_add "  $C_VAL$w$C_LBL$t$C_DIM$p$tag$more$C_RST"
+			else
+				f_add "  $C_VAL$w$t$C_DIM$p$tag$more$C_RST"
+			fi
+			shown=$((shown + 1))
+			used=$((used + 1))
+			;;
+		esac
+	done <<EOF
+$ROWSIN
+EOF
+	[ "$napps" -gt "$apps_shown" ] && f_add "  ${C_DIM}… $((napps - apps_shown)) more apps$C_RST"
+	[ "$total" = 0 ] && f_add "  ${C_DIM}nothing is talking out$C_RST"
+	f_gap
+
+	if [ "$nnet" -gt 0 ]; then
+		f_head "OPEN DOORS" "$ndoor open · $nnet reachable from the network"
+	else
+		f_head "OPEN DOORS" "$ndoor open · none reachable from the network"
+	fi
+	pad APP "$wa"
+	h=$REPLY
+	pad PORT 8
+	f_add "  $C_DIM$h${REPLY}WHO CAN COME IN$C_RST"
+	local i
+	for ((i = 0; i < ndoor && i < door_rows; i++)); do
+		pad "${DN[i]}" "$wa"
+		a=$REPLY
+		pad "${DP[i]}" 8
+		if [ "${DR[i]}" = net ]; then
+			f_add "  $C_VAL$a$REPLY${C_BAD}✗ the network$C_RST"
+		else
+			f_add "  $C_VAL$a$REPLY${C_LBL}✓ this Mac only$C_RST"
+		fi
+	done
+	[ "$ndoor" -gt "$door_rows" ] && f_add "  ${C_DIM}… $((ndoor - door_rows)) more · type ${C_LBL}ports$C_DIM to see all$C_RST"
+	f_end
+}
+
+earth_start
+while running; do
+	read_all
+	render
+	tick 4
+done

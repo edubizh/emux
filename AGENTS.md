@@ -24,8 +24,17 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
 - `bin/emux-pane-cycle` — clockwise pane cycle (angle-sorted; always complete);
   with `move`, clockwise pane *move* (swap + follow) for the `⌥ q` binding.
 - `bin/emux-resize-wall` — move a vertical wall as a unit (a column resizes together).
-- `bin/emux` — front door: `emux b3` opens the BTC / ETH / SOL window; anything
-  else is passed to `bin/emux-ticker`. Test: `sh tests/emux-b3.sh` (private tmux server).
+- `bin/emux` — front door: `emux b3` opens the BTC / ETH / SOL window, `emux earth`
+  the security window; anything else is passed to `bin/emux-ticker`.
+  Test: `sh tests/emux-b3.sh` (private tmux server).
+- `bin/emux-grid-rotate` — `⌥ =` tidy / rotate. `bin/emux-ticker` — the crypto tile.
+- `earth/` — `emux earth`: `bin/gate` (password screen → builds the panes →
+  becomes the searcher), `bin/collect` (the ONLY root code: read-only, prints
+  records, never writes files), `bin/store` (saves those records), the panes
+  `bin/device|wifi|shield|surround|conns`, `cmd/*` (searcher commands),
+  `lib.sh` (look + frame engine). bash 3.2: brace any `$var` that touches a
+  non-ASCII character; no extglob in hot paths (50x slower).
+  Test: `sh tests/emux-earth.sh` (fixtures in `tests/fixtures/earth`, private tmux server).
 
 ## Full rules
 See [CONTRIBUTING.md](CONTRIBUTING.md) (policy) and [CHANGELOG.md](CHANGELOG.md) (history).

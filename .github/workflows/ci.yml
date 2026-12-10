@@ -12,4 +12,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: ShellCheck all plugin scripts
-        run: shellcheck *.tmux bin/*
+        run: shellcheck *.tmux bin/* earth/lib.sh earth/bin/* earth/cmd/* earth/searcher.bashrc
