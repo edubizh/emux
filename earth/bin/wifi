@@ -1,0 +1,269 @@
+#!/usr/bin/env bash
+# earth/bin/wifi <store-dir> — the WI-FI pane: the network you are on.
+#
+#   Name, signal / noise / signal-to-noise ratio, band + channel + width, Wi-Fi
+#   standard, link rate, live traffic, security, your address + router, and a
+#   signal history.
+#
+# The full picture comes from the root `wdutil info` record in the store dir.
+# Without it, it falls back to `system_profiler` (no name, no router ID).
+# Address, router and traffic are read directly (no root needed).
+set -u
+here=${0%/*}
+# shellcheck source=earth/lib.sh
+. "$here/../lib.sh"
+store=${1:-}
+
+ifc=en0
+get ports networksetup -listallhardwareports
+re='Wi-Fi[^D]*Device: ([a-z0-9]+)'
+[[ $REPLY =~ $re ]] && ifc=${BASH_REMATCH[1]}
+
+ssid='' bssid='' rssi='' noise='' rate='' sec='' phy='' mcs='' nss='' band='' chan='' width='' country=''
+ip='' mac='' router='' active='' hist=''
+rx0='' tx0='' t0=0 down='' up=''
+
+# key <line> — split "  Key Name   : value" (wdutil) or "  Key: value"
+# (system_profiler) into K and V; fails on other lines. No regex: it runs
+# on every line of every record.
+key() {
+	case $1 in
+	*' : '*) K=${1%% : *} V=${1#* : } ;;
+	*': '*) K=${1%%: *} V=${1#*: } ;;
+	*) return 1 ;;
+	esac
+	trim "$K"
+	K=$REPLY
+	[ -n "$K" ]
+}
+
+# chanparse <"6g117/80" | "117 (6GHz, 80MHz)">
+chanparse() {
+	local re1='^([256])g([0-9]+)/([0-9]+)' re2='^([0-9]+) \(([0-9.]+)GHz, ([0-9]+)MHz\)'
+	if [[ $1 =~ $re1 ]]; then
+		band=${BASH_REMATCH[1]} chan=${BASH_REMATCH[2]} width=${BASH_REMATCH[3]}
+	elif [[ $1 =~ $re2 ]]; then
+		chan=${BASH_REMATCH[1]} band=${BASH_REMATCH[2]%%.*} width=${BASH_REMATCH[3]}
+	fi
+	[ "$band" = 2 ] && band=2.4
+}
+
+read_root() { # wdutil's WIFI section (root); else system_profiler's current network
+	local l in=0 got=0
+	if [ -r "$store/wdutil" ]; then
+		while IFS= read -r l; do
+			case $l in
+			WIFI) in=1; continue ;;
+			[A-Z][A-Z]*[A-Z]) case $l in *:*) ;; *) in=0; continue ;; esac ;;
+			esac
+			if [ "$in" != 1 ] || ! key "$l"; then continue; fi
+			case $K in
+			SSID) ssid=$V ;;
+			BSSID) bssid=$V ;;
+			RSSI) int "$V"; rssi=$REPLY got=1 ;;
+			Noise) int "$V"; noise=$REPLY ;;
+			'Tx Rate') int "$V"; rate=$REPLY ;;
+			Security) sec=$V ;;
+			'PHY Mode') phy=$V ;;
+			'MCS Index') mcs=$V ;;
+			NSS) nss=$V ;;
+			Channel) chanparse "$V" ;;
+			'Country Code') country=$V ;;
+			esac
+		done <"$store/wdutil"
+		[ "$got" = 1 ] && return # else: no root reading (yet) — use system_profiler's
+	fi
+	[ -r "$store/sp" ] || return
+	in=0
+	local re_sn='^(-[0-9]+) dBm / (-[0-9]+) dBm'
+	while IFS= read -r l; do
+		case $l in
+		*'Current Network Information:') in=1; continue ;;
+		*'Other Local Wi-Fi Networks:'* | 'Bluetooth:'*) in=0 ;;
+		esac
+		[ "$in" = 1 ] || continue
+		case $l in
+		'            '[!\ ]*:) ssid=${l#            }; ssid=${ssid%:} ;;
+		esac
+		key "$l" || continue
+		case $K in
+		'PHY Mode') phy=$V ;;
+		Channel) chanparse "$V" ;;
+		'Country Code') country=$V ;;
+		Security) sec=$V ;;
+		'Signal / Noise') [[ $V =~ $re_sn ]] && rssi=${BASH_REMATCH[1]} noise=${BASH_REMATCH[2]} ;;
+		'Transmit Rate') int "$V"; rate=$REPLY ;;
+		'MCS Index') mcs=$V ;;
+		esac
+	done <"$store/sp"
+}
+
+read_addr() { # address, hardware ID, link state, router — no root needed
+	get ifconfig ifconfig "$ifc"
+	local re='inet ([0-9.]+)' re2='ether ([0-9a-f:]+)' re3='status: ([a-z]+)'
+	ip='' mac='' active=''
+	[[ $REPLY =~ $re ]] && ip=${BASH_REMATCH[1]}
+	[[ $REPLY =~ $re2 ]] && mac=${BASH_REMATCH[1]}
+	[[ $REPLY =~ $re3 ]] && active=${BASH_REMATCH[1]}
+	get route route -n get default
+	re='gateway: ([0-9a-f.:]+)'
+	router=''
+	[[ $REPLY =~ $re ]] && router=${BASH_REMATCH[1]}
+}
+
+read_traffic() { # bytes in/out since the last frame
+	get netstat netstat -ibn -I "$ifc"
+	local l rx='' tx='' t=$SECONDS
+	while IFS= read -r l; do
+		# shellcheck disable=SC2086 # split the columns
+		case $l in *'<Link#'*) set -- $l; rx=${7:-} tx=${10:-} ;; esac
+	done <<EOF
+$REPLY
+EOF
+	[ -n "$rx" ] || return
+	if [ -n "$rx0" ] && [ "$t" -gt "$t0" ]; then
+		down=$(((rx - rx0) / (t - t0))) up=$(((tx - tx0) / (t - t0)))
+	elif [ "$ONCE" = 1 ] && [ -n "${EARTH_RATE:-}" ]; then
+		down=${EARTH_RATE% *} up=${EARTH_RATE#* } # test hook: "<down> <up>" bytes/s
+	fi
+	rx0=$rx tx0=$tx t0=$t
+}
+
+private_mac() { # locally administered = a made-up (private) address
+	case ${1:1:1} in 2 | 6 | a | e | A | E) return 0 ;; esac
+	return 1
+}
+
+# num <n> <unit> — REPLY = "  -70 dBm" (number right-aligned in 4)
+num() {
+	lpad "$1" 4
+	REPLY="$REPLY $2"
+}
+
+render() {
+	f_begin
+	local v n w name
+	if [ "$active" = active ] && [ -n "$ip" ]; then
+		name=$ssid
+		case $name in '' | '<redacted>' | None) name="${C_DIM}name hidden by macOS" ;; *) name="$C_VAL$name" ;; esac
+		f_add "${C_HEAD}● CONNECTED$C_RST   $name$C_RST"
+	else
+		f_add "${C_BAD}○ NOT CONNECTED$C_RST"
+	fi
+	f_gap
+
+	if [ -n "$rssi" ]; then
+		local q lit
+		if [ "$rssi" -ge -55 ]; then lit=4 q=excellent
+		elif [ "$rssi" -ge -65 ]; then lit=3 q=good
+		elif [ "$rssi" -ge -75 ]; then lit=2 q=fair
+		else lit=1 q="${C_BAD}weak"; fi
+		# four rising bars, the first <lit> of them lit
+		local b=1
+		v=''
+		while [ "$b" -le 4 ]; do
+			if [ "$b" -le "$lit" ]; then v="$v$C_VAL"; else v="$v$C_TRK"; fi
+			v="$v${RAMP:$((b * 2 - 1)):1}"
+			b=$((b + 1))
+		done
+		num "$rssi" dBm
+		f_row SIGNAL "$REPLY   $v$C_RST   $C_LBL$q"
+	fi
+	if [ -n "$noise" ]; then
+		num "$noise" dBm
+		f_row NOISE "$REPLY"
+	fi
+	if [ -n "$rssi" ] && [ -n "$noise" ]; then
+		local snr=$((rssi - noise)) q bw
+		if [ "$snr" -ge 40 ]; then q=excellent
+		elif [ "$snr" -ge 25 ]; then q=good
+		elif [ "$snr" -ge 15 ]; then q=okay
+		else q="${C_BAD}poor"; fi
+		bw=$((COLS - 2 - LW - 10 - 12))
+		[ "$bw" -lt 4 ] && bw=4
+		bar $((snr * 2)) "$bw"
+		v=$REPLY
+		num "$snr" "dB "
+		f_row RATIO "$REPLY  $v  $C_LBL$q"
+	fi
+	f_gap
+
+	if [ -n "$band" ]; then
+		v="$band GHz"
+		[ -n "$chan" ] && v="$v   ${C_LBL}channel $C_VAL$chan"
+		[ -n "$width" ] && v="$v   $C_VAL$width MHz ${C_LBL}wide"
+		f_row BAND "$v"
+	fi
+	if [ -n "$phy" ]; then
+		local std='' p=${phy#802.}
+		case $p in
+		*be*) std='Wi-Fi 7' ;;
+		*ax*) std='Wi-Fi 6'; [ "$band" = 6 ] && std='Wi-Fi 6E' ;;
+		*ac*) std='Wi-Fi 5' ;;
+		*n*) std='Wi-Fi 4' ;;
+		esac
+		f_row STANDARD "${std:+$std   }${C_LBL}802.$p"
+	fi
+	if [ -n "$rate" ]; then
+		v="$rate Mbps"
+		[ -n "$mcs" ] && v="$v   ${C_LBL}MCS $C_VAL$mcs"
+		[ -n "$nss" ] && v="$v   $C_VAL$nss ${C_LBL}streams"
+		f_row LINK "$v"
+	fi
+	if [ -n "$down" ]; then
+		bytes "$down"
+		v="↓ $REPLY/s"
+		bytes "$up"
+		f_row TRAFFIC "$v   ↑ $REPLY/s"
+	fi
+	if [ -n "$sec" ]; then
+		case $sec in
+		None | Open | open) f_row SECURITY "${C_BAD}open — no password, traffic is readable" ;;
+		*WEP*) f_row SECURITY "${C_BAD}$sec — broken, easy to crack" ;;
+		*) f_row SECURITY "$sec" ;;
+		esac
+	fi
+	f_gap
+
+	if [ -n "$ip" ]; then
+		pad "$ip" 17
+		v=$REPLY
+		if [ -n "$mac" ]; then
+			v="$v$mac"
+			if private_mac "$mac"; then v="$v  ${C_LBL}private"; else v="$v  ${C_BAD}real address"; fi
+		fi
+		f_row YOU "$v"
+	fi
+	if [ -n "$router" ]; then
+		pad "$router" 17
+		v=$REPLY
+		case $bssid in '' | '<redacted>' | None) ;; *) v="$v$bssid" ;; esac
+		f_row ROUTER "$v"
+	fi
+	[ -n "$country" ] && f_row COUNTRY "$country"
+	f_gap
+
+	w=$((COLS - 2 - LW))
+	# shellcheck disable=SC2086 # one sample per word
+	set -- $hist
+	n=$#
+	while [ "$n" -gt "$w" ]; do shift; n=$((n - 1)); done
+	hist=$*
+	if [ -n "$hist" ]; then
+		spark "$hist" -90 -30
+		f_row HISTORY "$REPLY"
+	fi
+	f_end
+}
+
+earth_start
+n=0
+while running; do
+	read_root
+	[ $((n % 4)) = 0 ] && read_addr
+	read_traffic
+	[ -n "$rssi" ] && hist="$hist $rssi"
+	render
+	n=$((n + 1))
+	tick 3
+done

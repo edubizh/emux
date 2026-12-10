@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# scan — find every device on this network.
+#
+# ACTIVE: it knocks on every address (one ping each), so the network — and
+# whoever runs it — can see a scan happening. On school, work or café Wi-Fi
+# that can break the rules, so it says what it will do and asks first.
+# Devices that ignore pings still answer the knock at a lower level (ARP), so
+# they are found too. Big networks: only your /24 (254 addresses) unless you
+# run `scan all`.
+set -u
+# shellcheck source=earth/lib.sh
+. "${EARTH_HOME:-${0%/*}/..}/lib.sh"
+
+ifc=en0
+get ports networksetup -listallhardwareports
+re='Wi-Fi[^D]*Device: ([a-z0-9]+)'
+[[ $REPLY =~ $re ]] && ifc=${BASH_REMATCH[1]}
+get ifconfig ifconfig "$ifc"
+re='inet ([0-9.]+) netmask 0x([0-9a-f]+)'
+[[ $REPLY =~ $re ]] || { printf '  %snot connected to a network%s\n' "$C_BAD" "$C_RST"; exit 1; }
+me=${BASH_REMATCH[1]} mask=$((16#${BASH_REMATCH[2]}))
+get route route -n get default
+gw=''
+re='gateway: ([0-9.]+)'
+[[ $REPLY =~ $re ]] && gw=${BASH_REMATCH[1]}
+
+# shellcheck disable=SC2086 # split the dotted quad
+toint() { local IFS=.; set -- $1; REPLY=$((($1 << 24) + ($2 << 16) + ($3 << 8) + $4)); }
+toip() { REPLY="$(($1 >> 24 & 255)).$(($1 >> 16 & 255)).$(($1 >> 8 & 255)).$(($1 & 255))"; }
+toint "$me"
+mi=$REPLY
+first=$(((mi & mask) + 1)) last=$(((mi | (~mask & 0xffffffff)) - 1))
+total=$((last - first + 1))
+if [ "$total" -gt 1022 ] && [ "${1:-}" != all ]; then
+	first=$(((mi & 0xffffff00) + 1)) last=$(((mi & 0xffffff00) + 254))
+	scope="your /24 only — $((last - first + 1)) of $total addresses (\`scan all\` for every one)"
+else
+	scope="all $total addresses"
+fi
+toip "$first"; from=$REPLY
+toip "$last"; to=$REPLY
+
+# What network is this? (the window's reading, when there is one)
+name='this network' sec=''
+if slurp "${EARTH_STORE:-/nonexistent}/wdutil"; then
+	re='SSID *: ([^'$'\n'']+)'
+	[[ $REPLY =~ $re ]] && case ${BASH_REMATCH[1]} in '<redacted>' | None) ;; *) name=${BASH_REMATCH[1]} ;; esac
+	re='Security *: ([^'$'\n'']+)'
+	[[ $REPLY =~ $re ]] && sec=${BASH_REMATCH[1]}
+fi
+
+printf '\n  %sSCAN%s  %s%s → %s%s\n' "$C_HEAD" "$C_RST" "$C_VAL" "$from" "$to" "$C_RST"
+printf '  %s%s%s\n\n' "$C_LBL" "$scope" "$C_RST"
+printf '  %sThis knocks on every address on %s%s%s.%s\n' "$C_LBL" "$C_VAL" "$name" "$C_LBL" "$C_RST"
+printf '  %sThe network can see a scan happening.%s\n' "$C_LBL" "$C_RST"
+case $sec in *Enterprise*) printf '  %sThis is a school/work network (%s): a scan can break its rules.%s\n' "$C_BAD" "$sec" "$C_RST" ;; esac
+printf '\n  %sscan now? [y/N] %s' "$C_VAL" "$C_RST"
+read -r answer
+case $answer in y | Y | yes | YES) ;; *) printf '  %snothing sent%s\n\n' "$C_DIM" "$C_RST"; exit 0 ;; esac
+
+# Knock: one ping per address, 64 at a time.
+n=0 i=$first
+while [ "$i" -le "$last" ]; do
+	toip "$i"
+	[ "$REPLY" != "$me" ] && ping -c 1 -t 1 -q "$REPLY" >/dev/null 2>&1 &
+	n=$((n + 1)) i=$((i + 1))
+	if [ $((n % 64)) = 0 ] || [ "$i" -gt "$last" ]; then
+		wait
+		printf '\r  %sknocking %s%d%s/%d%s' "$C_DIM" "$C_VAL" "$n" "$C_DIM" "$((last - first + 1))" "$C_RST"
+	fi
+done
+printf '\r%s\r' "${SP:0:60}"
+
+# Who answered: everything now in the ARP table within the range.
+get arp arp -an
+found=0
+printf '  %s' "$C_DIM"
+pad IP 18; printf '%s' "$REPLY"
+pad 'HARDWARE ID' 20; printf '%s%s\n' "$REPLY" "WHAT"
+while IFS= read -r l; do
+	re='^\? \(([0-9.]+)\) at ([0-9a-f:]+) on '"$ifc"
+	[[ $l =~ $re ]] || continue
+	ip=${BASH_REMATCH[1]}
+	macfix "${BASH_REMATCH[2]}"
+	mac=$REPLY
+	toint "$ip"
+	[ "$REPLY" -ge "$first" ] && [ "$REPLY" -le "$last" ] || continue
+	case $l in *permanent*) continue ;; esac
+	what=''
+	[ "$ip" = "$gw" ] && what='router'
+	[ "$PRIVATE" = 1 ] && what="${what:+$what · }private address"
+	pad "$ip" 18
+	printf '  %s%s' "$C_VAL" "$REPLY"
+	pad "$mac" 20
+	printf '%s%s%s%s\n' "$REPLY" "$C_LBL" "$what" "$C_RST"
+	found=$((found + 1))
+done <<EOF2
+$REPLY
+EOF2
+pad "$me" 18
+printf '  %s%s%s%s\n' "$C_HEAD" "$REPLY" 'this Mac' "$C_RST"
+printf '\n  %s%d devices found%s  %s· look closer with %swho <ip>%s\n\n' "$C_HEAD" "$found" "$C_RST" "$C_DIM" "$C_LBL" "$C_RST"

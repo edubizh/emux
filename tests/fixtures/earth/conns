@@ -1,0 +1,23 @@
+  101 /Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper
+  202 /Users/test/.local/share/claude/versions/2.1.337
+  303 /usr/libexec/rapportd
+  404 claude bg-spare
+  505 /System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter
+@@
+Active Internet connections (including servers)
+Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state  options           gencnt    flags   flags1 usecnt rtncnt fltrs
+tcp4       0      0  192.168.1.23.50001     142.250.72.14.443      ESTABLISHED      100      100  131072  131072    101      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  192.168.1.23.50002     142.250.72.15.443      ESTABLISHED      100      100  131072  131072    101      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  192.168.1.23.50003     160.79.104.10.443      ESTABLISHED      100      100  131072  131072    202      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  192.168.1.23.50004     192.168.1.40.8009      ESTABLISHED      100      100  131072  131072    404      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  127.0.0.1.50005        127.0.0.1.6402         ESTABLISHED      100      100  131072  131072    202      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  127.0.0.1.6402         *.*                    LISTEN           100      100  131072  131072    202      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  *.7000                 *.*                    LISTEN           100      100  131072  131072    505      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp6       0      0  *.7000                 *.*                    LISTEN           100      100  131072  131072    505      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp4       0      0  127.0.0.1.51652        *.*                    LISTEN           100      100  131072  131072    303      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+tcp6       0      0  *.51652                *.*                    LISTEN           100      100  131072  131072    303      0 00102 00000000 0000000000000001 00000000 00000800      1      0 000001
+@@
+Active Internet connections (including servers)
+Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state  options           gencnt    flags   flags1 usecnt rtncnt fltrs
+udp4       0      0  192.168.1.23.62535     142.250.72.16.443           8104     4440 1048576   29040    101      0 00102 00000000 0000000000000002 000
+udp4       0      0  *.5353                 *.*                         8104     4440 1048576   29040    505      0 00102 00000000 0000000000000002 000

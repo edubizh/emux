@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# ports — every open door on this Mac: each listening TCP port and bound UDP
+# port, the app behind it, and who can come in (the network, or this Mac only).
+# Listening only: reads netstat + ps, sends nothing.
+# shellcheck source=earth/lib.sh
+. "${EARTH_HOME:-${0%/*}/..}/lib.sh"
+get conns sh -c 'ps -axo pid=,comm=; echo @@; netstat -anv -p tcp; echo @@; netstat -anv -p udp'
+printf '%s\n' "$REPLY" | awk -v V="$C_VAL" -v L="$C_LBL" -v D="$C_DIM" -v B="$C_BAD" -v H="$C_HEAD" -v Z="$C_RST" '
+function app(c,   i, n, p) {
+	i = index(c, ".app/"); if (i) c = substr(c, 1, i - 1)
+	if (c !~ /\//) { sub(/ .*/, "", c); return c }
+	n = split(c, p, "/")
+	while (n > 1 && (p[n] ~ /^[0-9][0-9.]*$/ || p[n] == "versions" || p[n] == "bin" || p[n] == "Current")) n--
+	return p[n]
+}
+function split_addr(a,   i) { i = match(a, /\.[^.]*$/); if (i) { A = substr(a, 1, i - 1); P = substr(a, i + 1) } else { A = a; P = "" } }
+function loopback(a) { return a ~ /^127\./ || a == "::1" }
+BEGIN { part = 0; n = 0 }
+/^@@$/ { part++; next }
+part == 0 { pid = $1; c = $0; sub(/^ *[0-9]+ /, "", c); name[pid] = app(c); next }
+$1 ~ /^(tcp|udp)/ {
+	udp = ($1 ~ /^udp/)
+	if (udp) { if ($5 != "*.*") next; pid = $10 } else { if ($6 != "LISTEN") next; pid = $11 }
+	split_addr($4)
+	proto = udp ? "udp" : "tcp"
+	k = proto SUBSEP P SUBSEP pid
+	reach = loopback(A) ? "mac" : "net"
+	if (k in seen) { if (reach == "net") R[seen[k]] = "net"; next }
+	seen[k] = n
+	X[n] = proto; P_[n] = P; W[n] = (pid in name) ? name[pid] : "system"; I[n] = pid; R[n] = reach; AD[n] = A; n++
+}
+END {
+	printf "\n  %sOPEN DOORS%s  %s%d · reachable from the network first%s\n\n", H, Z, L, n, Z
+	printf "  %s%-6s%-8s%-24s%-8s%-24s%s%s\n", D, "PROTO", "PORT", "APP", "PID", "LISTENING ON", "WHO CAN COME IN", Z
+	for (pass = 0; pass < 2; pass++) for (i = 0; i < n; i++) {
+		if ((pass == 0) != (R[i] == "net")) continue
+		w = (R[i] == "net") ? B "✗ the network" : L "✓ this Mac only"
+		printf "  %s%-6s%-8s%-24s%s%-8s%-24s%s%s\n", V, X[i], P_[i], substr(W[i], 1, 23), D, I[i], substr(AD[i], 1, 23), w, Z
+	}
+	printf "\n"
+}'

@@ -1,2 +1,7 @@
 # Local brainstorming/design specs (superpowers workflow) — not part of the plugin
 docs/superpowers/
+
+# zsh state the searcher shell could write into earth/zsh (its ZDOTDIR) — never commit it
+earth/zsh/.zsh_history
+earth/zsh/.zsh_sessions/
+earth/zsh/.zcompdump*

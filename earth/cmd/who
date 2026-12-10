@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# who <ip> — what one device on your network is.
+#
+# First, what your Mac already knows (silent): its hardware ID, whether that
+# ID is a private (made-up) one, whether it is your router. Then — only if you
+# say yes, because the device can see it — it pings it, asks its name, and
+# knocks on 22 common doors to guess what it is.
+set -u
+# shellcheck source=earth/lib.sh
+. "${EARTH_HOME:-${0%/*}/..}/lib.sh"
+
+ip=${1:-}
+re='^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'
+[[ $ip =~ $re ]] || { printf '  usage: %swho <ip>%s   e.g. who 192.168.1.20\n' "$C_VAL" "$C_RST"; exit 2; }
+
+get route route -n get default
+gw=''
+re='gateway: ([0-9.]+)'
+[[ $REPLY =~ $re ]] && gw=${BASH_REMATCH[1]}
+get arpone arp -n "$ip"
+mac=''
+re='at ([0-9a-f:]+)'
+[[ $REPLY =~ $re ]] && { macfix "${BASH_REMATCH[1]}"; mac=$REPLY; }
+
+printf '\n  %sWHO%s  %s%s%s\n\n' "$C_HEAD" "$C_RST" "$C_VAL" "$ip" "$C_RST"
+row() { pad "$1" 12; printf '  %s%s%s%s%s\n' "$C_LBL" "$REPLY" "$C_VAL" "$2" "$C_RST"; }
+if [ -n "$mac" ]; then
+	row 'HARDWARE ID' "$mac"
+	if [ "$PRIVATE" = 1 ]; then
+		row '' "${C_LBL}private — a made-up ID, so its maker can't be told"
+	else
+		row '' "${C_LBL}its real, built-in ID"
+	fi
+else
+	row 'HARDWARE ID' "${C_DIM}not heard yet"
+fi
+[ "$ip" = "$gw" ] && row ROLE 'your router — everything you send goes through it'
+
+printf '\n  %sKnock on its doors and ask its name? It can see this. [y/N] %s' "$C_VAL" "$C_RST"
+read -r answer
+case $answer in y | Y | yes | YES) ;; *) printf '  %snothing sent%s\n\n' "$C_DIM" "$C_RST"; exit 0 ;; esac
+printf '\n'
+
+get ping ping -c 3 -t 4 -q "$ip"
+re='= [0-9.]+/([0-9.]+)/'
+if [[ $REPLY =~ $re ]]; then row PING "${BASH_REMATCH[1]} ms"; else row PING "${C_DIM}no answer (it may ignore pings)"; fi
+get name dscacheutil -q host -a ip_address "$ip"
+re='name: ([^'$'\n'']+)'
+if [[ $REPLY =~ $re ]]; then row NAME "${BASH_REMATCH[1]}"; else row NAME "${C_DIM}none given"; fi
+
+# Common doors, all knocked at once (1 second each).
+ports='21 22 23 53 80 139 443 445 548 554 631 1883 3283 3389 5000 5900 7000 8008 8009 8080 9100 62078'
+open=$(for p in $ports; do (nc -z -G 1 -w 1 "$ip" "$p" >/dev/null 2>&1 && echo "$p") & done; wait)
+door() {
+	case $1 in
+	21) REPLY='file transfer (ftp)' ;; 22) REPLY='remote login (ssh)' ;; 23) REPLY='telnet — old, unencrypted' ;;
+	53) REPLY='name server (dns)' ;; 80) REPLY='web page' ;; 139) REPLY='windows sharing' ;; 443) REPLY='web page (secure)' ;;
+	445) REPLY='file sharing (smb)' ;; 548) REPLY='file sharing (afp)' ;; 554) REPLY='video stream (camera?)' ;;
+	631) REPLY='printing (ipp)' ;; 1883) REPLY='smart-home messages (mqtt)' ;; 3283) REPLY='apple remote desktop' ;;
+	3389) REPLY='windows remote desktop' ;; 5000) REPLY='airplay / upnp' ;; 5900) REPLY='screen sharing (vnc)' ;;
+	7000) REPLY='airplay' ;; 8008 | 8009) REPLY='chromecast / google cast' ;; 8080) REPLY='web page (alt)' ;;
+	9100) REPLY='printer' ;; 62078) REPLY='iphone / ipad sync' ;; *) REPLY='' ;;
+	esac
+}
+first=1 guess=''
+for p in $(printf '%s\n' "$open" | sort -n); do
+	door "$p"
+	d=$REPLY
+	lpad "$p" 5
+	if [ "$first" = 1 ]; then row 'OPEN DOORS' "$REPLY  ${C_LBL}$d"; first=0
+	else row '' "$REPLY  ${C_LBL}$d"; fi
+	case $p in
+	62078) guess='an iPhone or iPad' ;;
+	8008 | 8009) guess='a Chromecast / Google TV' ;;
+	9100 | 631) guess='a printer' ;;
+	554) guess=${guess:-'a camera'} ;;
+	7000) guess=${guess:-'an Apple TV, Mac or AirPlay speaker'} ;;
+	3389) guess=${guess:-'a Windows PC'} ;;
+	22) guess=${guess:-'a computer or server'} ;;
+	esac
+done
+[ "$first" = 1 ] && row 'OPEN DOORS' "${C_DIM}none of 22 common doors"
+[ -n "$guess" ] && row 'LOOKS LIKE' "$guess"
+printf '\n'

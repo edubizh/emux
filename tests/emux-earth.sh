@@ -1,0 +1,259 @@
+#!/bin/sh
+# tests/emux-earth.sh — checks for `emux earth` (the security window).
+#
+#   1. every pane, drawn offline from fixtures (tests/fixtures/earth): the
+#      right readings, and nothing wider or taller than the pane, at several sizes
+#   2. the store and the collector (records saved atomically; collector stops
+#      when the searcher is gone)
+#   3. the searcher's commands (offline; `scan` / `who` send nothing on "n")
+#   4. the real window on a PRIVATE tmux server (EMUX_EARTH_TEST=1: no password,
+#      collectors run as you): six titled panes in place, reused on a second
+#      run, and closing it leaves no process and no temp files behind.
+#
+# Never touches your tmux session. Needs tmux. Run it from anywhere:
+#   sh tests/emux-earth.sh
+set -u
+
+here=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+E=$here/earth
+F=$here/tests/fixtures/earth
+export LC_ALL=en_US.UTF-8
+
+pass=0
+fail=0
+check() { # check <description> <expected> <actual>  (exact)
+	if [ "$2" = "$3" ]; then
+		pass=$((pass + 1))
+		printf 'ok   - %s\n' "$1"
+	else
+		fail=$((fail + 1))
+		printf 'FAIL - %s\n       want: [%s]\n       got:  [%s]\n' "$1" "$2" "$3"
+	fi
+}
+has() { # has <description> <substring> <text>
+	if printf '%s' "$3" | grep -qF -- "$2"; then
+		pass=$((pass + 1))
+		printf 'ok   - %s\n' "$1"
+	else
+		fail=$((fail + 1))
+		printf 'FAIL - %s\n       want substring: [%s]\n       got:\n%s\n' "$1" "$2" "$3"
+	fi
+}
+# widest <text> — the longest line, in characters (bash counts UTF-8 right)
+widest() { printf '%s\n' "$1" | bash -c 'm=0; while IFS= read -r l; do [ ${#l} -gt $m ] && m=${#l}; done; echo $m'; }
+lines() { printf '%s\n' "$1" | wc -l | tr -d ' '; }
+
+# draw <pane> <cols> <rows> [store-dir] — one offline frame, no color
+draw() {
+	EARTH_FIX=$F EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=$2 EARTH_LINES=$3 \
+		EARTH_RATE='2202009 143360' "$E/bin/$1" "${4:-$F}" 2>&1
+}
+
+# --- 0. bash 3.2 traps ----------------------------------------------------------
+# bash 3.2 reads "$C_BAD✗" as one variable name: every variable that touches a
+# non-ASCII character must be braced.
+bad=$(LC_ALL=C grep -nE '\$[A-Za-z_][A-Za-z0-9_]*[^ -~[:space:]]' "$E/lib.sh" "$E"/bin/* "$E"/cmd/* || true)
+check "no unbraced \$var before a non-ASCII character" '' "$bad"
+nx=$(for f in "$E"/bin/* "$E"/cmd/*; do [ -x "$f" ] || echo "$f"; done)
+check "every earth script is executable" '' "$nx"
+
+# --- 1. panes, offline ------------------------------------------------------------
+d=$(draw device 56 15)
+has "device: what this Mac is"         'MacBook Air · Apple M4 · 16 GB' "$d"
+has "device: CPU load (us + sy)"       'CPU        37%' "$d"
+has "device: every fast core + clock"  '4 fast       █▅▃▁     2.5 GHz' "$d"
+has "device: every efficient core"     '6 efficient  ▂▁▁▃▁▁   1.0 GHz' "$d"
+has "device: GPU load + clock"         'GPU        42%' "$d"
+has "device: memory used of total"     '12.3 / 16 GB' "$d"
+has "device: heat incl. macmon temps"  'normal   cpu 52°C   gpu 47°C   battery 30°C' "$d"
+has "device: power from powermetrics"  '5.0 W   cpu 4.1   gpu 0.9' "$d"
+has "device: memory pressure + swap"   'high   swap 1.3 GB' "$d"
+has "device: battery state + time"     '84%   on battery   5h12m left' "$d"
+has "device: battery health + cycles"  '96%   207 charge cycles' "$d"
+has "device: uptime"                   'UPTIME    5d 9h' "$d"
+
+w=$(draw wifi 58 17)
+has "wifi: name (root reading)"        '● CONNECTED   Example Net' "$w"
+has "wifi: signal + quality"           '-70 dBm   ▂▄▆█   fair' "$w"
+has "wifi: noise"                      'NOISE      -94 dBm' "$w"
+has "wifi: signal-to-noise ratio"      '24 dB' "$w"
+has "wifi: ratio verdict"              'okay' "$w"
+has "wifi: band / channel / width"     '6 GHz   channel 117   80 MHz wide' "$w"
+has "wifi: standard"                   'Wi-Fi 6E   802.11ax' "$w"
+has "wifi: link, MCS, streams"         '544 Mbps   MCS 5   2 streams' "$w"
+has "wifi: live traffic"               '↓ 2.0 MB/s   ↑ 140 KB/s' "$w"
+has "wifi: you + private address"      '192.168.1.23     06:aa:bb:cc:dd:ee  private' "$w"
+has "wifi: router + its radio ID"      '192.168.1.1      00:11:22:33:44:55' "$w"
+nowd=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth-fix.XXXXXX")
+cp "$F"/* "$nowd/" && rm -f "$nowd/wdutil"
+w2=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=58 EARTH_LINES=17 "$E/bin/wifi" "$nowd")
+has "wifi without root: name hidden"   'name hidden by macOS' "$w2"
+has "wifi without root: signal still"  '-70 dBm' "$w2"
+rm -rf "$nowd"
+
+s=$(draw shield 56 20)
+has "shield: summary counts problems"  '3 to fix   6 locked' "$s"
+has "shield: firewall off is a problem" '✗  FIREWALL          off' "$s"
+has "shield: FileVault on is fine"     '✓  FILEVAULT         on' "$s"
+has "shield: SSH listening = open"     '✗  REMOTE LOGIN      on    SSH is open' "$s"
+has "shield: VPN set up but off"       'VPN               off   1 set up' "$s"
+has "shield: DNS servers"              'DNS       192.168.1.1' "$s"
+
+a=$(draw surround 58 19)
+has "surround: networks heard + open"  'AIR  4 networks heard · 1 open' "$a"
+has "surround: yours first"            '117  6 GHz    WPA2 Ent.  hidden  ◂ you' "$a"
+has "surround: open network flagged"   '6    2.4 GHz  open       Cafe Guest' "$a"
+has "surround: unknown security ≠ open" '149  5 GHz    —' "$a"
+has "surround: router, padded MAC"     '192.168.1.1      00:11:22:33:44:55  router' "$a"
+has "surround: private MAC noted"      'a2:4f:00:00:00:19  private' "$a"
+has "surround: broadcast left out"     'NETWORK  2 devices heard' "$a"
+has "surround: bluetooth summary"      'BLUETOOTH  on · 2 known · 1 connected' "$a"
+
+c=$(draw conns 66 20)
+has "conns: counts"                    'TALKING OUT  5 live · 2 apps · 1 on your network' "$c"
+has "conns: app named from its .app"   'Google Chrome       142.250.72.14' "$c"
+has "conns: QUIC (udp/443) marked"     '142.250.72.16                  443 quic' "$c"
+has "conns: versioned binary named"    'claude              160.79.104.10' "$c"
+has "conns: process title grouped"     '192.168.1.40                  8009 lan' "$c"
+check "conns: loopback chatter hidden" 0 "$(printf '%s' "$c" | grep -c '127.0.0.1')"
+has "conns: doors counted"             'OPEN DOORS  3 open · 2 reachable from the network' "$c"
+has "conns: IPv4+IPv6 door merged"     'rapportd            51652   ✗ the network' "$c"
+has "conns: local-only door"           'claude              6402    ✓ this Mac only' "$c"
+
+# Nothing may spill past the pane, at any size.
+for size in '40 10' '56 15' '66 36' '90 24' '30 8'; do
+	cols=${size% *} rows=${size#* }
+	for p in device wifi shield surround conns; do
+		out=$(draw "$p" "$cols" "$rows")
+		wd=$(widest "$out") ht=$(lines "$out")
+		ok=yes
+		[ "$wd" -le "$cols" ] || ok="too wide ($wd)"
+		[ "$ht" -le "$rows" ] || ok="too tall ($ht)"
+		check "$p fits ${cols}x$rows" yes "$ok"
+	done
+done
+
+# --- 2. store + collector ---------------------------------------------------------
+sd=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth-store.XXXXXX")
+fifo=$sd.fifo
+mkfifo "$fifo"
+"$E/bin/store" "$sd" <"$fifo" &
+spid=$!
+exec 3>"$fifo"
+printf '@@ demo\nline one\nline two\n@@\n@@ half\nnot finished yet\n' >&3
+sleep 1
+check "store: a whole record is saved" "line one
+line two" "$(cat "$sd/demo" 2>/dev/null)"
+check "store: half a record is not"    no "$([ -f "$sd/half" ] && echo yes || echo no)"
+printf '@@ ../escape\nx\n@@\n' >&3
+sleep 1
+check "store: a record name can't be a path" no "$([ -e "$sd/../escape" ] && echo yes || echo no)"
+exec 3>&-
+wait "$spid"
+check "store: cleans up when the pipe closes" gone "$([ -d "$sd" ] && echo left || echo gone)"
+rm -rf "$sd" "$fifo"
+
+"$E/bin/collect" wifi nope >/dev/null 2>&1
+check "collect: rejects a bad pid" 2 "$?"
+sleep 30 &
+victim=$!
+"$E/bin/collect" wifi "$victim" >/dev/null 2>&1 &
+cpid=$!
+sleep 1
+kill "$victim" 2>/dev/null
+wait "$victim" 2>/dev/null
+i=0
+while kill -0 "$cpid" 2>/dev/null && [ "$i" -lt 10 ]; do sleep 1; i=$((i + 1)); done
+check "collect: stops once the searcher is gone" stopped "$(kill -0 "$cpid" 2>/dev/null && echo running || echo stopped)"
+kill "$cpid" 2>/dev/null
+
+# --- 3. commands, offline ----------------------------------------------------------
+export EARTH_HOME=$E
+h=$(EARTH_NO_COLOR=1 "$E/cmd/help")
+has "help: lists the commands" 'who <ip>    what one device is, and its open doors' "$h"
+pt=$(EARTH_FIX=$F EARTH_NO_COLOR=1 "$E/cmd/ports")
+has "ports: exposed door first" 'tcp   7000    ControlCenter' "$pt"
+has "ports: udp listeners too"  'udp   5353' "$pt"
+ar=$(EARTH_STORE=$F EARTH_NO_COLOR=1 "$E/cmd/air")
+has "air: every network"        '4 networks heard' "$ar"
+has "air: open one, in words"   'open — no password' "$ar"
+sc=$(printf 'n\n' | EARTH_FIX=$F EARTH_STORE=$F EARTH_NO_COLOR=1 "$E/cmd/scan")
+has "scan: names the network"   'every address on Example Net' "$sc"
+has "scan: warns on work Wi-Fi" 'school/work network' "$sc"
+has "scan: 'n' sends nothing"   'nothing sent' "$sc"
+wo=$(printf 'n\n' | EARTH_FIX=$F EARTH_NO_COLOR=1 "$E/cmd/who" 192.168.1.1)
+has "who: knows the router"     'your router' "$wo"
+has "who: 'n' sends nothing"    'nothing sent' "$wo"
+unset EARTH_HOME
+
+# --- 4. the real window, on a private tmux server ----------------------------------
+work=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth-test.XXXXXX")
+export TMUX_TMPDIR="$work"
+unset TMUX
+trap 'tmux kill-server 2>/dev/null; rm -rf "$work"' EXIT
+tmux -f /dev/null new-session -d -s main -x 182 -y 47
+tmux set-environment -g EMUX_EARTH_TEST 1 # panes get the server's env, not ours
+mkdir "$work/home"
+tmux set-environment -g HOME "$work/home" # the searcher's shell must never touch your real files
+sock="$work/tmux-$(id -u)/default"
+sid=$(tmux display-message -p -t main '#{session_id}')
+earth() { TMUX="$sock,0,${sid#\$}" "$here/bin/emux" earth; }
+
+earth
+sleep 4
+win=$(tmux list-windows -t main -F '#{window_id} #{@emux-earth}' | awk '$2 == 1 { print $1 }')
+check "opens a tagged earth window" 1 "$(printf '%s\n' "$win" | grep -c .)"
+check "six titled panes" 'CONNECTIONS DEVICE SEARCHER SHIELD SURROUNDINGS WI-FI' \
+	"$(tmux list-panes -t "$win" -F '#{@earth-title}' | sort | paste -sd' ' -)"
+pos() { tmux list-panes -t "$win" -F '#{@earth-title} #{pane_left} #{pane_top} #{pane_width}' | awk -v t="$1" '$1 == t { print $2, $3, $4 }'; }
+check "DEVICE sits top-left"  '0 1' "$(pos DEVICE | cut -d' ' -f1,2)"
+check "SHIELD under DEVICE"   0 "$(pos SHIELD | cut -d' ' -f1)"
+check "WI-FI beside DEVICE"   1 "$([ "$(pos WI-FI | cut -d' ' -f1)" -gt 0 ] && [ "$(pos WI-FI | cut -d' ' -f2)" = 1 ] && echo 1)"
+check "CONNECTIONS on the right, full height" 1 \
+	"$([ "$(pos CONNECTIONS | cut -d' ' -f1)" -gt "$(pos WI-FI | cut -d' ' -f1)" ] && echo 1)"
+check "SEARCHER spans the bottom" '0 182' "$(pos SEARCHER | awk '{ print $1, $3 }')"
+check "the searcher has focus" SEARCHER "$(tmux display -p -t "$win" '#{@earth-title}')"
+check "amber on black" 'fg=colour214,bg=colour16' "$(tmux show -wv -t "$win" window-style)"
+sleep 6
+dev=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "DEVICE" { print $2 }')
+has "the DEVICE pane is drawing" 'CPU' "$(tmux capture-pane -p -t "$dev")"
+store=$(tmux display -p -t "$dev" '#{pane_start_command}' | awk '{ print $NF }' | tr -d '"')
+check "the store dir is private (700)" drwx------ "$(ls -ld "$store" | cut -c1-10)"
+
+earth
+check "a second run reuses the window" 1 \
+	"$(tmux list-windows -t main -F '#{@emux-earth}' | grep -c 1)"
+
+# What you type in the searcher goes to YOUR history file — never into the
+# plugin folder, where a commit could publish it.
+srch=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "SEARCHER" { print $2 }')
+tmux send-keys -t "$srch" 'echo earth-history-check; fc -W' Enter
+sleep 2
+check "searcher history goes to your own file" 1 "$(grep -c earth-history-check "$work/home/.zsh_history" 2>/dev/null)"
+check "nothing is written into the plugin's zsh folder" '.zshenv .zshrc' "$(ls -A "$E/zsh" | paste -sd' ' -)"
+
+# Closing the window stops every tile, collector and store, and removes the dir.
+gate=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_pid}' | awk '$1 == "SEARCHER" { print $2 }')
+tiles=$(tmux list-panes -t "$win" -F '#{pane_pid}')
+tmux kill-window -t "$win"
+i=0 left=x
+while [ -n "$left" ] && [ "$i" -lt 20 ]; do
+	sleep 1
+	i=$((i + 1))
+	left=''
+	for p in $tiles; do kill -0 "$p" 2>/dev/null && left="$left tile:$p"; done
+	pgrep -f "earth/bin/collect [a-z]* $gate\$" >/dev/null && left="$left collect"
+	pgrep -f "earth/bin/store $store\$" >/dev/null && left="$left store"
+	[ -d "$store" ] && left="$left dir"
+done
+check "closing the window leaves nothing behind" '' "$left"
+
+# A tab you named "earth" yourself is not ours: it neither blocks nor is reused.
+tmux new-window -t main -n earth 'sleep 300'
+earth
+sleep 2
+check "your own earth tab: a real one opens beside it" 1 \
+	"$(tmux list-windows -t main -F '#{@emux-earth}' | grep -c 1)"
+
+printf '\n%d passed, %d failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

@@ -4,6 +4,9 @@
 #   emux <PAIR> [poll]   run one live ticker tile in this pane (see emux-ticker)
 #   emux b3              open the "big 3" window: BTC full-height on the left,
 #                        ETH and SOL stacked on the right
+#   emux earth           open the security window: your device, your
+#                        surroundings and every connection (asks for your
+#                        password first; see earth/bin/gate)
 #
 #   ┌─────────┬─────────┐
 #   │         │   ETH   │
@@ -35,13 +38,13 @@ done
 here=$(CDPATH='' cd "$(dirname "$self")" && pwd)
 ticker=${EMUX_TICKER:-$here/emux-ticker}
 
-# find_b3 [session] — id of the window `emux b3` made (tagged @emux-b3) in that
-# session (default: the current one); empty if there's none.
-find_b3() {
-	if [ -n "${1:-}" ]; then
-		tmux list-windows -t "$1" -F '#{window_id} #{@emux-b3}'
+# find_win <tag> [session] — id of the window emux made and tagged @<tag> in
+# that session (default: the current one); empty if there's none.
+find_win() {
+	if [ -n "${2:-}" ]; then
+		tmux list-windows -t "$2" -F "#{window_id} #{@$1}"
 	else
-		tmux list-windows -F '#{window_id} #{@emux-b3}'
+		tmux list-windows -F "#{window_id} #{@$1}"
 	fi | awk '$2 == 1 { print $1; exit }'
 }
 
@@ -62,14 +65,14 @@ b3() {
 	# "b3" yourself isn't ours, and must neither block nor be reused.
 	if [ -n "${TMUX:-}" ]; then
 		# Already open in this session? Just go there.
-		win=$(find_b3)
+		win=$(find_win emux-b3)
 		if [ -n "$win" ]; then
 			tmux select-window -t "$win"
 			return
 		fi
 		left=$(tmux new-window -n "$name" -P -F '#{pane_id}' "$ticker" btcusd) || exit 1
 	elif tmux has-session -t "=$name" 2>/dev/null; then
-		win=$(find_b3 "=$name")
+		win=$(find_win emux-b3 "=$name")
 		if [ -n "$win" ]; then
 			tmux select-window -t "$win"
 			[ "${EMUX_NO_ATTACH:-}" = 1 ] || exec tmux attach-session -t "=$name"
@@ -91,12 +94,43 @@ b3() {
 	fi
 }
 
+# earth — the security window. Like b3: reuse the window it made, else open
+# one; outside tmux, an "earth" session sized to this terminal.
+earth() {
+	name=earth
+	gate=$(CDPATH='' cd "$here/../earth/bin" && pwd)/gate
+	[ "$(uname)" = Darwin ] || { echo "emux earth: macOS only" >&2; exit 1; }
+	if [ -n "${TMUX:-}" ]; then
+		win=$(find_win emux-earth)
+		if [ -n "$win" ]; then
+			tmux select-window -t "$win"
+			return
+		fi
+		w=$(tmux new-window -n "$name" -P -F '#{window_id}' "$gate") || exit 1
+	elif tmux has-session -t "=$name" 2>/dev/null && win=$(find_win emux-earth "=$name") && [ -n "$win" ]; then
+		tmux select-window -t "$win"
+		[ "${EMUX_NO_ATTACH:-}" = 1 ] || exec tmux attach-session -t "=$name"
+		return
+	elif tmux has-session -t "=$name" 2>/dev/null; then
+		w=$(tmux new-window -t "=$name:" -n "$name" -P -F '#{window_id}' "$gate") || exit 1
+	else
+		cols=$(tput cols 2>/dev/null || echo 160) lines=$(tput lines 2>/dev/null || echo 45)
+		w=$(tmux new-session -d -s "$name" -n "$name" -x "$cols" -y "$lines" -P -F '#{window_id}' "$gate") || exit 1
+	fi
+	tmux set-option -w -t "$w" @emux-earth 1
+	if [ -z "${TMUX:-}" ] && [ "${EMUX_NO_ATTACH:-}" != 1 ]; then
+		exec tmux attach-session -t "=$name"
+	fi
+}
+
 case ${1:-} in
 '')
 	echo "usage: emux <PAIR> [poll_seconds]   e.g. emux btcusd" >&2
 	echo "       emux b3                      BTC / ETH / SOL window" >&2
+	echo "       emux earth                   security window (device · surroundings · connections)" >&2
 	exit 2
 	;;
 b3) b3 ;;
+earth) earth ;;
 *) exec "$ticker" "$@" ;;
 esac

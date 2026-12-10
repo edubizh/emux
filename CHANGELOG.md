@@ -13,6 +13,20 @@ v0.2.0 (same commits, same contents) — 1.0 had been declared too early.
 ## [Unreleased]
 
 ### Added
+- `emux earth` — a **security window** for your Mac: your device, your
+  surroundings and every connection, amber on black (red only for problems).
+  DEVICE (CPU, every core, GPU, memory, heat, power, battery), WI-FI (signal,
+  noise, signal-to-noise ratio, band/channel/width, Wi-Fi standard, link
+  rate, live traffic, security, your address and router), SHIELD (firewall,
+  stealth mode, FileVault, SIP, Gatekeeper, private Wi-Fi address, VPN,
+  Remote Login / Screen / File Sharing, DNS), SURROUNDINGS (nearby Wi-Fi with
+  open networks flagged, devices heard on your network, Bluetooth) and
+  CONNECTIONS (every app talking out and where to; every open port and who
+  can reach it). Asks for your password first; a read-only helper is the
+  only thing that runs as root, and the password is forgotten right after.
+  Local only: the panes only listen. A SEARCHER pane is your own shell plus
+  `scan`, `who <ip>`, `ports`, `air` and `help` — the active ones ask first.
+  About 5% of one core for the whole window. Covered by `tests/emux-earth.sh`.
 - **Tabs**: emux turns tmux's status bar into a tab strip — one row, filled in
   blue (`@emux-tabs-color` picks another color), so it takes a single line
   from your panes. Each tmux window is a tab — the current one inverted (blue

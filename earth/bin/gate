@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# earth/bin/gate — the first thing `emux earth` shows: the password screen.
+#
+# Runs as the window's only pane. Once your password is right it:
+#   1. starts the three root collectors (read-only; see collect) and forgets
+#      the password again (`sudo -k`), so nothing else inherits it;
+#   2. builds the panes around itself:
+#
+#        ┌ DEVICE ──────┬ WI-FI ────────┬ CONNECTIONS ───┐
+#        ├ SHIELD ──────┼ SURROUNDINGS ─┤                │
+#        ├ SEARCHER ────┴───────────────┴────────────────┤
+#        └────────────────────────────────────────────────┘
+#
+#   3. becomes the SEARCHER: your own shell, plus earth's commands.
+# A wrong password (three tries) closes the window; nothing is shown.
+#
+# Test hook: EMUX_EARTH_TEST=1 skips the password and runs the collectors as
+# you (no root readings). It unlocks nothing: without root they can read only
+# what any program on your account can.
+set -u
+EARTH_HOME=$(cd "${0%/*}/.." && pwd)
+# shellcheck source=earth/lib.sh
+. "$EARTH_HOME/lib.sh"
+pane=${TMUX_PANE:-}
+[ -n "$pane" ] || { echo "emux earth: run it inside tmux (or via \`emux earth\`)" >&2; exit 1; }
+
+# --- the window's look: amber on black, titles in the pane borders ------------
+look() {
+	tmux set -w -t "$pane" window-style 'fg=colour214,bg=colour16' \; \
+		set -w -t "$pane" window-active-style 'fg=colour214,bg=colour16' \; \
+		set -w -t "$pane" pane-border-style 'fg=colour94,bg=colour16' \; \
+		set -w -t "$pane" pane-active-border-style 'fg=colour214,bg=colour16' \; \
+		set -w -t "$pane" pane-border-lines single \; \
+		set -w -t "$pane" pane-border-status top \; \
+		set -w -t "$pane" pane-border-format \
+		'#[fg=colour220,bold] #{@earth-title} #[fg=colour136,nobold]#{@earth-hint}' \; \
+		set -w -t "$pane" automatic-rename off \; \
+		set -p -t "$pane" @earth-title EARTH
+}
+
+# --- the password screen --------------------------------------------------------
+splash() {
+	size
+	local art='' l w=0 top i pad_l
+	if command -v figlet >/dev/null 2>&1; then art=$(figlet -f standard EARTH 2>/dev/null); fi
+	[ -n "$art" ] || art='E  A  R  T  H'
+	while IFS= read -r l; do [ "${#l}" -gt "$w" ] && w=${#l}; done <<EOF
+$art
+EOF
+	pad_l=$(((COLS - w) / 2))
+	[ "$pad_l" -lt 0 ] && pad_l=0
+	top=$(((ROWS - 12) / 2))
+	[ "$top" -lt 0 ] && top=0
+	printf '\033[2J\033[H'
+	for ((i = 0; i < top; i++)); do printf '\n'; done
+	while IFS= read -r l; do printf '%s%s%s%s\n' "${SP:0:pad_l}" "$C_HEAD" "$l" "$C_RST"; done <<EOF
+$art
+EOF
+	local sub='your device · your surroundings · every connection'
+	local sub2='local only — nothing leaves this Mac'
+	printf '\n%s%s%s%s\n' "${SP:0:$(((COLS - ${#sub}) / 2))}" "$C_LBL" "$sub" "$C_RST"
+	printf '%s%s%s%s\n\n\n' "${SP:0:$(((COLS - ${#sub2}) / 2))}" "$C_DIM" "$sub2" "$C_RST"
+	PROMPT_PAD=${SP:0:$(((COLS - 24) / 2))}
+}
+
+look
+splash
+
+if [ "${EMUX_EARTH_TEST:-}" = 1 ]; then
+	SUDO=''
+else
+	sudo -k
+	if ! sudo -p "$PROMPT_PAD${C_LBL}password ▸ $C_RST" -v; then
+		printf '\n%s%saccess denied%s\n' "$PROMPT_PAD" "$C_BAD" "$C_RST"
+		sleep 2
+		exit 1
+	fi
+	SUDO='sudo -n'
+fi
+
+# --- the collectors: root reads, written by you into a private temp dir --------
+store=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth.XXXXXX") || exit 1
+# Job control gives each pipeline its own process group, so Ctrl-C at the
+# searcher prompt can't reach them; they stop when this shell's pid is gone.
+set -m
+for what in wifi cpu slow; do
+	# shellcheck disable=SC2086 # SUDO is "" or "sudo -n"
+	$SUDO "$EARTH_HOME/bin/collect" "$what" "$$" </dev/null 2>/dev/null |
+		"$EARTH_HOME/bin/store" "$store" &
+done
+set +m
+[ -n "$SUDO" ] && sudo -k # forget the password: only the collectors keep root
+
+# --- the panes ----------------------------------------------------------------
+W=$(tmux display -p -t "$pane" '#{window_width}')
+H=$(tmux display -p -t "$pane" '#{window_height}')
+srch=$((H * 21 / 100))
+[ "$srch" -lt 7 ] && srch=7
+[ "$srch" -gt 12 ] && srch=12
+top=$((H - srch - 1))
+c1=$((W * 31 / 100)) c2=$((W * 32 / 100))
+c3=$((W - c1 - c2 - 2))
+# DEVICE needs ~17 rows and WI-FI ~17; SHIELD / SURROUNDINGS take the rest.
+dev=$((top * 47 / 100)) wifi=$((top * 47 / 100))
+[ "$dev" -gt 17 ] && dev=17
+[ "$wifi" -gt 17 ] && wifi=17
+
+bin=$EARTH_HOME/bin
+newpane() { tmux split-window -d -P -F '#{pane_id}' "$@"; }
+p_dev=$(newpane -v -b -t "$pane" -l "$top" "$bin/device" "$store")
+p_con=$(newpane -h -t "$p_dev" -l "$c3" "$bin/conns")
+p_wifi=$(newpane -h -t "$p_dev" -l "$c2" "$bin/wifi" "$store")
+p_shd=$(newpane -v -t "$p_dev" -l $((top - dev - 1)) "$bin/shield")
+p_sur=$(newpane -v -t "$p_wifi" -l $((top - wifi - 1)) "$bin/surround" "$store")
+tmux set -p -t "$p_dev" @earth-title DEVICE \; \
+	set -p -t "$p_wifi" @earth-title WI-FI \; \
+	set -p -t "$p_con" @earth-title CONNECTIONS \; \
+	set -p -t "$p_shd" @earth-title SHIELD \; \
+	set -p -t "$p_sur" @earth-title SURROUNDINGS \; \
+	set -p -t "$pane" @earth-title SEARCHER \; \
+	set -p -t "$pane" @earth-hint 'scan · who <ip> · ports · air · help ' \; \
+	select-pane -t "$pane"
+
+# --- become the searcher -------------------------------------------------------
+printf '\033[2J\033[H'
+export EARTH_HOME EARTH_STORE="$store"
+case ${SHELL##*/} in
+zsh)
+	export EARTH_USER_ZDOTDIR=${ZDOTDIR:-$HOME}
+	ZDOTDIR=$EARTH_HOME/zsh exec zsh -i
+	;;
+*) exec bash --rcfile "$EARTH_HOME/searcher.bashrc" -i ;;
+esac

@@ -273,6 +273,48 @@ your PATH once:
 ln -s ~/.tmux/plugins/emux/bin/emux ~/.local/bin/emux
 ```
 
+## Security window — `emux earth`
+
+One command opens a **third eye** for your Mac: your device, your surroundings,
+and every connection between them — amber on black, with red kept for problems.
+
+```
+┌ DEVICE ──────────┬ WI-FI ────────────┬ CONNECTIONS ─────────┐
+│ cpu · cores · gpu│ signal · noise ·  │ every app talking    │
+│ memory · heat ·  │ ratio · channel · │ out, and where to    │
+│ power · battery  │ speed · traffic   │                      │
+├ SHIELD ──────────┼ SURROUNDINGS ─────┤ open doors (ports),  │
+│ firewall · disk  │ nearby Wi-Fi ·    │ and who can come in  │
+│ encryption · VPN │ devices on your   │                      │
+│ sharing · DNS    │ network · Bluetooth                      │
+├ SEARCHER ────────┴───────────────────┴──────────────────────┤
+│ your own terminal + scan · who <ip> · ports · air · help     │
+└──────────────────────────────────────────────────────────────┘
+```
+
+- **It asks for your password first**, and shows nothing until it is right.
+  The password unlocks a few readings macOS keeps behind it (your Wi-Fi's
+  name and router ID, per-core load, power). Those are read by a tiny
+  read-only helper; your password is forgotten again right after. It locks
+  the *window*, not the data: anyone at your unlocked Mac could still run
+  the same commands themselves.
+- **Local only.** Nothing is sent anywhere — no IP lookups, no speed tests.
+  The panes only *listen*. Addresses are shown raw (looking up their names
+  would send queries out).
+- **Going looking is up to you**, in the SEARCHER: `scan` finds every device
+  on your network and `who <ip>` knocks on one device's doors. Both say what
+  they will do and ask first — a scan is visible to the network, and on
+  school or work Wi-Fi it can break the rules. `ports` and `air` list every
+  open door on your Mac and every Wi-Fi network around you.
+- **Panes are ordinary tmux panes**: move and resize them with the usual emux
+  keys; every pane reflows to its size.
+
+Like `emux b3`, running it again jumps back to the window it made, and outside
+tmux it opens an `earth` session. Closing the window stops everything it
+started. macOS only. CPU / GPU temperatures need the free `macmon`
+(`brew install macmon`); without it, HEAT shows macOS's thermal state and the
+battery temperature.
+
 ## Versioning
 
 emux follows [Semantic Versioning](https://semver.org) and is in initial

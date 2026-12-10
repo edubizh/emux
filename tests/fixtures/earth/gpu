@@ -1,0 +1,2 @@
++-o AGXAcceleratorG16G  <class AGXAcceleratorG16G>
+    "PerformanceStatistics" = {"Device Utilization %"=42,"Renderer Utilization %"=40}

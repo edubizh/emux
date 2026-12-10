@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# earth/bin/surround <store-dir> — the SURROUNDINGS pane: what is around you.
+#
+#   AIR        every Wi-Fi network your Mac can hear (channel, band, security;
+#              open networks in red). From the `system_profiler` record.
+#   NETWORK    devices your Mac has already talked to on this network (its ARP
+#              table) — listening only; `scan` in the searcher goes looking.
+#   BLUETOOTH  your Bluetooth devices, connected first.
+set -u
+here=${0%/*}
+# shellcheck source=earth/lib.sh
+. "$here/../lib.sh"
+store=${1:-}
+
+ifc=en0
+get ports networksetup -listallhardwareports
+re='Wi-Fi[^D]*Device: ([a-z0-9]+)'
+[[ $REPLY =~ $re ]] && ifc=${BASH_REMATCH[1]}
+
+# Nearby networks: parallel arrays, the network you are on first.
+air_n=0 bt_state='' bt_n=0 bt_on=0 have_sp=0 lan_n=0
+gw='' bcast=''
+
+read_sp() {
+	slurp "$store/sp" || return
+	have_sp=1
+	sp_parse "$REPLY"
+}
+
+read_lan() {
+	get ifconfig ifconfig "$ifc"
+	local re='inet [0-9.]+.*broadcast ([0-9.]+)'
+	[[ $REPLY =~ $re ]] && bcast=${BASH_REMATCH[1]}
+	get route route -n get default
+	re='gateway: ([0-9.]+)'
+	[[ $REPLY =~ $re ]] && gw=${BASH_REMATCH[1]}
+}
+
+read_arp() {
+	get arp arp -an
+	local l re='^\? \(([0-9.]+)\) at ([0-9a-f:]+) on ([a-z0-9]+)'
+	lan_n=0
+	LI=() LM=()
+	while IFS= read -r l; do
+		[[ $l =~ $re ]] || continue
+		[ "${BASH_REMATCH[3]}" = "$ifc" ] || continue
+		case $l in *permanent*) continue ;; esac
+		local ip=${BASH_REMATCH[1]}
+		case $ip in 22[4-9].* | 23[0-9].* | 255.255.255.255) continue ;; esac
+		[ "$ip" = "$bcast" ] && continue
+		macfix "${BASH_REMATCH[2]}"
+		LI[lan_n]=$ip LM[lan_n]=$REPLY
+		lan_n=$((lan_n + 1))
+	done <<EOF
+$REPLY
+EOF
+}
+
+air_row() { # air_row <index>
+	local i=$1 name
+	pad "${AC[i]}" 5
+	local ch=$REPLY
+	pad "${AB[i]} GHz" 9
+	local bd=$REPLY
+	sec_short "${AS[i]}"
+	pad "$REPLY" 11
+	local sc=$REPLY
+	case ${AN[i]} in '<redacted>' | '') name="${C_DIM}hidden" ;; *) fit "${AN[i]}" 18; name="$C_VAL$REPLY" ;; esac
+	if [ "$OPEN" = 1 ]; then sc="$C_BAD$sc"; else sc="$C_VAL$sc"; fi
+	local you=''
+	[ "${AY[i]}" = 1 ] && you="  ${C_HEAD}◂ you"
+	f_add "  $C_VAL$ch$bd$sc$C_RST$name$you$C_RST"
+}
+
+render() {
+	f_begin
+	local i k shown lan_rows bt_rows air_rows rest
+	# Row budget: Bluetooth and the network get what they need (up to a cap),
+	# the air gets the rest.
+	bt_rows=$bt_n
+	[ "$bt_rows" -gt 4 ] && bt_rows=4
+	lan_rows=$lan_n
+	[ "$lan_rows" -gt 5 ] && lan_rows=5
+	air_rows=$((ROWS - lan_rows - bt_rows - 9))
+	[ "$air_rows" -lt 1 ] && air_rows=1
+
+	local open=0
+	for ((i = 0; i < air_n; i++)); do
+		sec_short "${AS[i]}"
+		[ "$OPEN" = 1 ] && open=$((open + 1))
+	done
+	if [ "$have_sp" = 0 ]; then
+		f_head AIR "listening…"
+	elif [ "$open" -gt 0 ]; then
+		f_head AIR "$air_n networks heard · $open open"
+	else
+		f_head AIR "$air_n networks heard"
+	fi
+	if [ "$air_n" -gt 0 ]; then
+		f_add "  ${C_DIM}CH   BAND     SECURITY   NAME$C_RST"
+		# yours first, then open ones (the risky ones), then the rest
+		shown=0
+		for pass in you open rest; do
+			for ((i = 0; i < air_n; i++)); do
+				sec_short "${AS[i]}"
+				case $pass in
+				you) [ "${AY[i]}" = 1 ] || continue ;;
+				open) [ "${AY[i]}" = 0 ] && [ "$OPEN" = 1 ] || continue ;;
+				rest) [ "${AY[i]}" = 0 ] && [ "$OPEN" = 0 ] || continue ;;
+				esac
+				[ "$shown" -lt "$air_rows" ] || continue
+				air_row "$i"
+				shown=$((shown + 1))
+			done
+		done
+		rest=$((air_n - shown))
+		[ "$rest" -gt 0 ] && f_add "  ${C_DIM}… $rest more · type ${C_LBL}air$C_DIM to see all$C_RST"
+	fi
+	f_gap
+
+	if [ "$lan_n" = 1 ]; then f_head NETWORK "1 device heard"; else f_head NETWORK "$lan_n devices heard"; fi
+	for ((i = 0; i < lan_n && i < lan_rows; i++)); do
+		pad "${LI[i]}" 17
+		k="$C_VAL$REPLY${LM[i]}"
+		if [ "${LI[i]}" = "$gw" ]; then k="$k  ${C_LBL}router"
+		else
+			case ${LM[i]:1:1} in 2 | 6 | a | e) k="$k  ${C_DIM}private" ;; esac
+		fi
+		f_add "  $k$C_RST"
+	done
+	rest=$((lan_n - lan_rows))
+	[ "$rest" -gt 0 ] && f_add "  ${C_DIM}… $rest more$C_RST"
+	[ "$lan_n" = 0 ] && f_add "  ${C_DIM}nobody heard yet · type ${C_LBL}scan$C_DIM to look$C_RST"
+	f_gap
+
+	local st=${bt_state:-?}
+	case $st in On) st=on ;; Off) st=off ;; esac
+	if [ "$have_sp" = 0 ]; then
+		f_head BLUETOOTH "listening…"
+	else
+		f_head BLUETOOTH "$st · $bt_n known · $bt_on connected"
+	fi
+	shown=0
+	for pass in 1 0; do
+		for ((i = 0; i < bt_n; i++)); do
+			[ "${BC[i]}" = "$pass" ] || continue
+			[ "$shown" -lt "$bt_rows" ] || continue
+			fit "${BN[i]}" 26
+			pad "$REPLY" 28
+			if [ "$pass" = 1 ]; then k="${C_HEAD}● $C_VAL$REPLY"; else k="${C_DIM}○ $C_LBL$REPLY"; fi
+			f_add "  $k$C_DIM${BT[i]}$C_RST"
+			shown=$((shown + 1))
+		done
+	done
+	[ "$bt_n" -gt "$shown" ] && f_add "  ${C_DIM}… $((bt_n - shown)) more$C_RST"
+	f_end
+}
+
+earth_start
+n=0
+while running; do
+	# the slow collector refreshes it every 30s; until its first one, keep looking
+	{ [ "$have_sp" = 0 ] || [ $((n % 6)) = 0 ]; } && read_sp
+	[ $((n % 6)) = 0 ] && read_lan
+	read_arp
+	render
+	n=$((n + 1))
+	tick 5
+done
