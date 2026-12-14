@@ -89,7 +89,21 @@ for what in wifi cpu slow; do
 		"$EARTH_HOME/bin/store" "$store" &
 done
 set +m
-[ -n "$SUDO" ] && sudo -k # forget the password: only the collectors keep root
+if [ -n "$SUDO" ]; then
+	# Forget the password — but only once every collector is through sudo: a
+	# `sudo -k` while one is still starting makes its `sudo -n` fail, and every
+	# password-only reading goes missing. Each says "up<what>" when it runs.
+	printf '%s%sunlocking…%s\n' "$PROMPT_PAD" "$C_DIM" "$C_RST"
+	i=0
+	while [ "$i" -lt 50 ]; do
+		[ -f "$store/upwifi" ] && [ -f "$store/upcpu" ] && [ -f "$store/upslow" ] && break
+		sleep 0.1
+		i=$((i + 1))
+	done
+	sudo -k
+	# None came up: nothing will ever be saved, so don't leave the empty dir.
+	[ -f "$store/upwifi" ] || [ -f "$store/upcpu" ] || [ -f "$store/upslow" ] || rmdir "$store" 2>/dev/null
+fi
 
 # --- the panes ----------------------------------------------------------------
 W=$(tmux display -p -t "$pane" '#{window_width}')

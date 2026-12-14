@@ -255,5 +255,45 @@ sleep 2
 check "your own earth tab: a real one opens beside it" 1 \
 	"$(tmux list-windows -t main -F '#{@emux-earth}' | grep -c 1)"
 
+# --- 5. the real password path, with a fake sudo ------------------------------------
+# Real `sudo -n` takes a moment before it checks your password was given, and
+# `sudo -k` makes it forget. If the gate forgets too soon, the collectors are
+# refused and every password-only reading (Wi-Fi name, per-core load, power)
+# is missing. This fake behaves the same way.
+fake=$work/fakesudo
+mkdir "$fake"
+cat >"$fake/sudo" <<'FAKE'
+#!/bin/sh
+case $1 in
+-k) : >"$FAKE_SUDO/forgot"; exit 0 ;;
+-p | -v) rm -f "$FAKE_SUDO/forgot"; exit 0 ;; # the password screen: accepted
+-n)
+	shift
+	sleep 0.5 # sudo starting up
+	[ -f "$FAKE_SUDO/forgot" ] && { echo 'sudo: a password is required' >&2; exit 1; }
+	exec "$@"
+	;;
+esac
+FAKE
+chmod +x "$fake/sudo"
+tmux kill-server 2>/dev/null
+tmux -f /dev/null new-session -d -s main -x 182 -y 47
+tmux set-environment -g HOME "$work/home"
+tmux set-environment -g FAKE_SUDO "$fake"
+tmux set-environment -gu EMUX_EARTH_TEST
+sid=$(tmux display-message -p -t main '#{session_id}')
+PATH="$fake:$PATH" earth # a new window takes the PATH of the command that opened it
+sleep 4
+win=$(tmux list-windows -t main -F '#{window_id} #{@emux-earth}' | awk '$2 == 1 { print $1 }')
+gate=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_pid}' | awk '$1 == "SEARCHER" { print $2 }')
+# (count distinct collectors: one may briefly show twice while it runs a tool)
+check "password path: all three collectors keep running" 'cpu slow wifi' \
+	"$(pgrep -fl "earth/bin/collect [a-z]* $gate\$" | awk '{ print $(NF - 1) }' | sort -u | paste -sd' ' -)"
+dev=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "DEVICE" { print $2 }')
+store=$(tmux display -p -t "$dev" '#{pane_start_command}' | awk '{ print $NF }' | tr -d '"')
+check "password path: the Wi-Fi reading arrives" yes "$([ -f "$store/wdutil" ] && echo yes || echo no)"
+check "password path: the password is forgotten again" yes "$([ -f "$fake/forgot" ] && echo yes || echo no)"
+tmux kill-window -t "$win"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
