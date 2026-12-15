@@ -21,7 +21,7 @@ ESC=$'\033'
 
 # shellcheck disable=SC2034 # the palette is used by the panes that source this
 if [ "${EARTH_NO_COLOR:-}" = 1 ]; then
-	C_VAL='' C_LBL='' C_HEAD='' C_DIM='' C_TRK='' C_BAD='' C_SEC='' C_RST=''
+	C_VAL='' C_LBL='' C_HEAD='' C_DIM='' C_TRK='' C_BAD='' C_SEC='' C_BOX='' C_RST=''
 else
 	C_VAL=$'\033[38;5;214m'    # values: bright amber
 	C_LBL=$'\033[38;5;136m'    # labels: muted amber
@@ -30,6 +30,7 @@ else
 	C_TRK=$'\033[38;5;237m'    # the empty part of a bar
 	C_BAD=$'\033[1;38;5;196m'  # problems: red
 	C_SEC=$'\033[1;38;5;136m'  # section headings: bold muted amber
+	C_BOX=$'\033[38;5;238m'    # box lines: dark gray
 	C_RST=$'\033[0m'
 fi
 
@@ -226,6 +227,78 @@ EOF
 	f_add "$l2"
 	[ "$m" = 1 ] && f_add "$l3"
 	[ "$c" = 1 ] && f_add "$l4"
+}
+
+# tone <level 1-3> — REPLY = the heat color for a level: 1 amber (fine),
+# 2 orange (high), 3 red (critical). The heatmap colors.
+tone() {
+	if [ -z "$C_RST" ]; then REPLY=''; return; fi
+	case $1 in
+	3) REPLY=$C_BAD ;;
+	2) REPLY=$'\033[38;5;208m' ;;
+	*) REPLY=$C_VAL ;;
+	esac
+}
+
+# scale <level 0-3> <segment width> — REPLY = a 3-step heat scale lit up to
+# <level>: amber, then orange, then red; unlit steps stay dark.
+scale() {
+	local i s='' seg=${HEAVY:0:$2}
+	for i in 1 2 3; do
+		if [ "$i" -le "$1" ]; then tone "$i"; s="$s$REPLY$seg"; else s="$s$C_TRK$seg"; fi
+		[ "$i" -lt 3 ] && s="$s "
+	done
+	REPLY="$s$C_RST"
+}
+
+# f_boxpair <title A> <title B> — two boxes side by side, from the lines in
+# the arrays BA and BB (the shorter one padded). Thin rounded dark-gray edges,
+# the title in the top edge. On a narrow pane the boxes stack.
+f_boxpair() {
+	local w in n i a ta=$1 tb=$2
+	w=$(((COLS - 3 - 2) / 2))
+	if [ "$w" -lt 22 ]; then # stack them, full width
+		w=$((COLS - 3))
+		_box "$ta" "$w" BA
+		_box "$tb" "$w" BB
+		return
+	fi
+	in=$((w - 4))
+	n=${#BA[@]}
+	[ "${#BB[@]}" -gt "$n" ] && n=${#BB[@]}
+	_edge "$ta" "$w"
+	a=$REPLY
+	_edge "$tb" "$w"
+	f_add "$a  $REPLY"
+	for ((i = 0; i < n; i++)); do
+		_cell "${BA[i]:-}" "$in"
+		a=$REPLY
+		_cell "${BB[i]:-}" "$in"
+		f_add "${C_BOX}│$C_RST $a ${C_BOX}│$C_RST  ${C_BOX}│$C_RST $REPLY ${C_BOX}│$C_RST"
+	done
+	a="${C_BOX}╰${RULE:0:$((w - 2))}╯$C_RST"
+	f_add "$a  $a"
+}
+
+_edge() { # the top edge, with the title in it
+	REPLY="${C_BOX}╭─ $C_SEC$1$C_RST$C_BOX ${RULE:0:$(($2 - 5 - ${#1}))}╮$C_RST"
+}
+_cell() { # one line of a box, padded (by what shows) to the inside width
+	plain "$1"
+	if [ "${#REPLY}" -gt "$2" ]; then clip "$1" "$2"; return; fi
+	REPLY="$1$C_RST${SP:0:$(($2 - ${#REPLY}))}"
+}
+_box() { # one box, full width: _box <title> <width> <array name>
+	local i n l
+	eval "n=\${#$3[@]}"
+	_edge "$1" "$2"
+	f_add "$REPLY"
+	for ((i = 0; i < n; i++)); do
+		eval "l=\${$3[i]}"
+		_cell "$l" $(($2 - 4))
+		f_add "${C_BOX}│$C_RST $REPLY ${C_BOX}│$C_RST"
+	done
+	f_add "${C_BOX}╰${RULE:0:$(($2 - 2))}╯$C_RST"
 }
 
 # dot <ok|bad|na> — REPLY = a status dot: amber when fine, red when it needs

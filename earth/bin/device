@@ -222,60 +222,102 @@ render() {
 		f_gap
 	fi
 
-	# Row 2: battery, heat, power.
-	local bv='—' bc='' ht='' hv='—' hc='' pv='—' pc='' pt=dim
+	# The rest, grouped by topic in four boxes: BATTERY beside HEAT & POWER,
+	# MEMORY beside SYSTEM. Heatmap colors: amber is fine, orange high, red bad.
+	local lv c left='' bin=$(((COLS - 5) / 2 - 4)) # a box's inside width
+	BA=() BB=()
+
+	# BATTERY: charge, what it is doing, health, cycles, temperature.
 	if [ -n "$bat_pct" ]; then
-		bv=$bat_pct
-		local left=''
+		if [ "$bat_pct" -le 15 ]; then lv=3; elif [ "$bat_pct" -le 30 ]; then lv=2; else lv=1; fi
+		tone "$lv"
+		c=$REPLY
+		pad "$bat_pct%" 4
+		local bp=$REPLY
+		meter "$bat_pct" $((bin - 6))
+		BA[0]="$c$bp$C_RST  ${REPLY//$C_VAL/$c}"
 		case $bat_left in *:*) [ "$bat_left" != 0:00 ] && left="${bat_left%:*}h${bat_left#*:}m" ;; esac
 		case $bat_state in
-		charging) bc="charging${left:+ · $left}" ;;
-		discharging) bc=${left:+$left left}; bc=${bc:-on battery} ;;
-		charged) bc=charged ;;
-		*) bc='plugged in' ;;
+		charging) BA[1]="${C_LBL}charging$C_RST${left:+$C_DIM · $C_VAL$left}" ;;
+		discharging) BA[1]="${left:+$C_VAL$left ${C_LBL}left}"; [ -n "$left" ] || BA[1]="${C_LBL}on battery" ;;
+		charged) BA[1]="${C_LBL}charged" ;;
+		*) BA[1]="${C_LBL}plugged in" ;;
 		esac
+	else
+		BA[0]="${C_DIM}no battery reading"
+		BA[1]=''
 	fi
+	local hv=''
+	if [ -n "$bat_health" ]; then
+		int "$bat_health"
+		if [ "$REPLY" -lt 60 ]; then tone 3; elif [ "$REPLY" -lt 80 ]; then tone 2; else tone 1; fi
+		hv="${C_LBL}health $REPLY$bat_health$C_RST"
+	fi
+	[ -n "$bat_temp" ] && hv="$hv${hv:+   }$C_VAL${bat_temp}°C"
+	BA[2]=$hv
+	BA[3]="${bat_cycles:+$C_VAL$bat_cycles ${C_LBL}charge cycles}"
+
+	# HEAT & POWER: macOS's heat level on a 3-step scale, chip temps, watts.
+	local hw hl
 	case $therm in
-	0) hv=normal ;;
-	1) hv=warm ;;
-	2) hv=hot ht=bad hc='slowing down' ;;
-	3 | 4) hv='very hot' ht=bad ;;
+	0) hw=normal hl=1 ;;
+	1) hw=warm hl=2 ;;
+	2) hw=hot hl=3 ;;
+	3 | 4) hw='very hot' hl=3 ;;
+	*) hw='—' hl=0 ;;
 	esac
-	if [ -z "$hc" ]; then
-		if [ -n "$t_cpu$t_gpu" ]; then hc="cpu ${t_cpu:-—}° gpu ${t_gpu:-—}°"
-		elif [ -n "$bat_temp" ]; then hc="battery ${bat_temp}°C"; fi
-	fi
+	tone "$hl"
+	c=$REPLY
+	pad "$hw" 10
+	local hwp=$REPLY
+	scale "$hl" 3
+	BB[0]="$c$hwp$C_RST$REPLY"
+	local tc='' t
+	for t in "cpu:$t_cpu" "gpu:$t_gpu"; do
+		if [ -n "${t#*:}" ]; then
+			if [ "${t#*:}" -ge 90 ]; then tone 3; elif [ "${t#*:}" -ge 75 ]; then tone 2; else tone 1; fi
+			tc="$tc$C_LBL${t%%:*} $REPLY${t#*:}°$C_RST   "
+		else
+			tc="$tc$C_LBL${t%%:*} ${C_DIM}—$C_RST   "
+		fi
+	done
+	BB[1]=$tc
 	if [ -n "$w_all$w_cpu" ]; then
 		watts "${w_all:-$w_cpu}"
-		pv=$REPLY pt=''
-		if [ -n "$w_cpu" ]; then watts "$w_cpu"; pc="cpu $REPLY"; fi
-		if [ -n "$w_gpu" ]; then watts "$w_gpu"; pc="$pc gpu $REPLY"; fi
+		BB[2]="$C_HEAD$REPLY W$C_RST"
+		local pc=''
+		if [ -n "$w_cpu" ]; then watts "$w_cpu"; pc="${C_LBL}cpu $C_VAL$REPLY"; fi
+		if [ -n "$w_gpu" ]; then watts "$w_gpu"; pc="$pc   ${C_LBL}gpu $C_VAL$REPLY"; fi
+		BB[3]=$pc
+	else
+		BB[2]="${C_DIM}— W"
+		BB[3]=''
 	fi
-	f_cards "BATTERY|$bv|${bat_pct:+%}|$bat_pct|$bc|" "HEAT|$hv|||$hc|$ht" "POWER|$pv|${pc:+ W}||$pc|$pt"
+	f_boxpair BATTERY 'HEAT & POWER'
 	f_gap
 
-	# Row 3: the quieter facts.
-	local rv='—' rt='' rc='' hh='—' hcc='' up='—'
+	# MEMORY: pressure on the scale, swap. SYSTEM: uptime, CPU history.
+	BA=() BB=()
 	case $pressure in
-	1) rv=normal ;;
-	2) rv=high rt=bad ;;
-	4) rv=critical rt=bad ;;
+	1) hw=normal hl=1 ;;
+	2) hw=high hl=2 ;;
+	4) hw=critical hl=3 ;;
+	*) hw='—' hl=0 ;;
 	esac
+	tone "$hl"
+	BA[0]="${C_LBL}pressure  $REPLY$hw"
+	scale "$hl" 6
+	BA[1]=$REPLY
 	if [ -n "$swap" ]; then
 		bytes $((swap * 1048576))
-		rc="swap $REPLY"
+		BA[2]="${C_LBL}swap      $C_VAL$REPLY"
 	fi
-	[ -n "$bat_health" ] && hh=$bat_health
-	[ -n "$bat_cycles" ] && hcc="$bat_cycles cycles"
 	if [ "$boot" -gt 0 ] && [ "$now0" -gt 0 ]; then
 		span $((now0 + SECONDS - boot))
-		up=$REPLY
+		BB[0]="${C_LBL}uptime    $C_VAL$REPLY"
 	fi
-	f_cards "MEMORY PRESSURE|$rv|||$rc|$rt" "BATTERY HEALTH|$hh|||$hcc|" "UPTIME|$up|||since restart|"
-	f_gap
-
-	# CPU history: one sample a frame (2s), filling the line.
-	local w=$((COLS - 3 - 13)) n=0
+	BB[1]="${C_LBL}cpu history"
+	local w=$bin n=0
 	# shellcheck disable=SC2086 # one sample per word
 	set -- $hist
 	n=$#
@@ -283,8 +325,9 @@ render() {
 	hist=$*
 	if [ -n "$hist" ]; then
 		spark "$hist" 0 100
-		f_add "${C_LBL}CPU HISTORY  $C_VAL$REPLY$C_RST"
+		BB[2]="$C_VAL$REPLY"
 	fi
+	f_boxpair MEMORY SYSTEM
 	f_end
 }
 

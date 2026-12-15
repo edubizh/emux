@@ -58,7 +58,7 @@ nx=$(for f in "$E"/bin/* "$E"/cmd/*; do [ -x "$f" ] || echo "$f"; done)
 check "every earth script is executable" '' "$nx"
 
 # --- 1. panes, offline ------------------------------------------------------------
-d=$(draw device 56 22)
+d=$(draw device 56 24)
 has "device: the Mac and its chip"    'MacBook Air · Apple M4 · 10-core CPU · 8-core GPU' "$d"
 check "device: memory size only in its card" 0 "$(printf '%s\n' "$d" | head -1 | grep -c 'GB')"
 has "device: three cards"              'CPU              GPU              MEMORY' "$d"
@@ -74,15 +74,19 @@ cp "$F"/* "$np/" && rm -f "$np/pm"
 dp=$(EARTH_FIX=$np EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=56 EARTH_LINES=22 "$E/bin/device" "$np")
 has "device: no per-core reading = empty rectangles" 'FAST CORES  ··  ··  ··  ··' "$dp"
 rm -rf "$np"
-dc=$(EARTH_FIX=$F EARTH_ONCE=1 EARTH_COLS=56 EARTH_LINES=22 "$E/bin/device" "$F")
+dc=$(EARTH_FIX=$F EARTH_ONCE=1 EARTH_COLS=56 EARTH_LINES=24 "$E/bin/device" "$F")
 has "device: a busy core is gold on its dark rectangle" '[0;38;5;220;48;5;235m██' "$dc"
 has "device: a resting core is dark amber"             '[0;38;5;94;48;5;235m▁▁' "$dc"
-has "device: battery, heat, power cards" 'BATTERY          HEAT             POWER' "$d"
-has "device: their values"             '84%              normal           5.0 W' "$d"
-has "device: battery time, temps, power split" '5h12m left       cpu 52° gpu 47°  cpu 4.1 gpu 0.9' "$d"
-has "device: pressure, health, uptime"  'MEMORY PRESSURE  BATTERY HEALTH   UPTIME' "$d"
-has "device: their values"             'high             96%              5d 9h' "$d"
-has "device: swap, cycles"             'swap 1.3 GB      207 cycles       since restart' "$d"
+has "device: grouped boxes, row 1"     '╭─ BATTERY ─────────────╮  ╭─ HEAT & POWER ────────╮' "$d"
+has "device: battery charge + bar"     '│ 84%   ━━━━━━━━━━━━╸── │' "$d"
+has "device: heat level on its scale"  '│ normal    ━━━ ━━━ ━━━ │' "$d"
+has "device: time left, chip temps"    '│ 5h12m left            │  │ cpu 52°   gpu 47°     │' "$d"
+has "device: health + battery temp, watts" '│ health 96%   30°C     │  │ 5.0 W                 │' "$d"
+has "device: cycles, power split"      '│ 207 charge cycles     │  │ cpu 4.1   gpu 0.9     │' "$d"
+has "device: grouped boxes, row 2"     '╭─ MEMORY ──────────────╮  ╭─ SYSTEM ──────────────╮' "$d"
+has "device: pressure, uptime"         '│ pressure  high        │  │ uptime    5d 9h       │' "$d"
+has "device: swap"                     '│ swap      1.3 GB      │' "$d"
+has "device: high pressure lights 2 steps" "$(printf '\033[38;5;214m━━━━━━ \033[38;5;208m━━━━━━ \033[38;5;237m━━━━━━')" "$dc"
 
 w=$(draw wifi 58 17)
 has "wifi: name (root reading)"        '●  CONNECTED   Example Net' "$w"
