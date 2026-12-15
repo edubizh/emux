@@ -31,7 +31,8 @@ emux is a tmux plugin: prefix-free Option-key bindings, installed via TPM.
 - `earth/` — `emux earth`: `bin/gate` (password screen → builds the panes →
   becomes the searcher), `bin/collect` (the ONLY root code: read-only, prints
   records, never writes files), `bin/store` (saves those records), the panes
-  `bin/device|wifi|shield|surround|conns`, `cmd/*` (searcher commands),
+  `bin/device|wifi|shield|surround|conns` (shield/surround/conns are out of the
+  window for now) and `bin/free` (a free section), `cmd/*` (searcher commands),
   `lib.sh` (look + frame engine). bash 3.2: brace any `$var` that touches a
   non-ASCII character; no extglob in hot paths (50x slower).
   Test: `sh tests/emux-earth.sh` (fixtures in `tests/fixtures/earth`, private tmux server).

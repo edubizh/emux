@@ -7,7 +7,7 @@
 #      when the searcher is gone)
 #   3. the searcher's commands (offline; `scan` / `who` send nothing on "n")
 #   4. the real window on a PRIVATE tmux server (EMUX_EARTH_TEST=1: no password,
-#      collectors run as you): six titled panes in place, reused on a second
+#      collectors run as you): its titled panes in place, reused on a second
 #      run, and closing it leaves no process and no temp files behind.
 #
 # Never touches your tmux session. Needs tmux. Run it from anywhere:
@@ -102,8 +102,16 @@ has "wifi: the noise floor"            '┈┈┈┈┈┈┈┈┈┈ ─╯ -9
 has "wifi: four boxes in a row"        '╭─ RADIO ────────────────────╮  ╭─ SPEED ────────────────────╮  ╭─ THIS MAC ────────╮  ╭─ ROUTER ──────────╮' "$w"
 has "wifi: band/channel/width, link, you, router" '│ 6 GHz · ch 117 · 80 MHz    │  │ 544 Mbps · MCS 5           │  │ 192.168.1.23      │  │ 192.168.1.1       │' "$w"
 has "wifi: standard, streams, MACs"    '│ Wi-Fi 6E · 802.11ax · US   │  │ 2 streams                  │  │ 06:aa:bb:cc:dd:ee │  │ 00:11:22:33:44:55 │' "$w"
-has "wifi: live traffic, private address" '│ ↓ 2.0 MB/s   ↑ 140 KB/s    │  │ private           │' "$w"
+has "wifi: live traffic, private address" '│ ↓ 2.0 MB/s  ↑ 140 KB/s     │  │ private           │' "$w"
 check "wifi: fills its 13 rows exactly" 13 "$(lines "$w")"
+w106=$(draw wifi 106 13)
+has "wifi: at 106 columns the four boxes still fit in a row" '╭─ RADIO ──────────────────╮  ╭─ SPEED ─────────────────╮  ╭─ THIS MAC ────────╮  ╭─ ROUTER ──────────╮' "$w106"
+has "wifi: at 106 RADIO and SPEED fit"  '│ Wi-Fi 6E · 802.11ax · US │  │ 2 streams               │' "$w106"
+check "wifi: at 106 no line is cut" 0 "$(printf '%s\n' "$w106" | grep -c '…')"
+d55=$(draw device 55 22)
+check "device: at 55 columns nothing is cut" 0 "$(printf '%s\n' "$d55" | grep -c '…')"
+has "device: at 55 the title has the GPU too" 'MacBook Air · Apple M4 · 10-core CPU · 8-core GPU' "$d55"
+has "free: a free section says so" 'free' "$(draw free 32 8)"
 wm=$(draw wifi 58 22)
 has "wifi: narrower: two pairs, readings on shorter lines" '│ 6 GHz · ch 117         │  │ 544 Mbps · MCS 5       │' "$wm"
 has "wifi: narrower: width, country, streams" '│ 80 MHz · US            │  │ 2 streams              │' "$wm"
@@ -121,7 +129,7 @@ w2=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=111 EARTH_LINES=13
 has "wifi without root: name hidden"   'name hidden by macOS' "$w2"
 has "wifi without root: signal still"  '-70 dBm' "$w2"
 has "wifi without root: no streams, traffic moves up" '│ 544 Mbps · MCS 5           │' "$w2"
-has "wifi without root: traffic line"  '│ ↓ 2.0 MB/s   ↑ 140 KB/s    │' "$w2"
+has "wifi without root: traffic line"  '│ ↓ 2.0 MB/s  ↑ 140 KB/s     │' "$w2"
 sed 's/RSSI                 : -70 dBm/RSSI                 : -86 dBm/; s/Security             : WPA2 Enterprise/Security             : None/' "$F/wdutil" >"$nowd/wdutil"
 w3=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=111 EARTH_LINES=13 "$E/bin/wifi" "$nowd")
 has "wifi: weak signal"                'weak' "$w3"
@@ -168,7 +176,7 @@ has "conns: local-only door"           'claude              6402    ●  this Ma
 # Nothing may spill past the pane, at any size.
 for size in '40 10' '56 15' '66 36' '90 24' '30 8'; do
 	cols=${size% *} rows=${size#* }
-	for p in device wifi shield surround conns; do
+	for p in device wifi shield surround conns free; do
 		out=$(draw "$p" "$cols" "$rows")
 		wd=$(widest "$out") ht=$(lines "$out")
 		ok=yes
@@ -216,6 +224,12 @@ kill "$cpid" 2>/dev/null
 export EARTH_HOME=$E
 h=$(EARTH_NO_COLOR=1 "$E/cmd/help")
 has "help: lists the commands" 'who <ip>    what one device is, and its open doors' "$h"
+hw=$(EARTH_NO_COLOR=1 EARTH_COLS=100 "$E/cmd/help")
+has "help: wide: the hints on the right" 'what one device is, and its open doors        asks before knocking' "$hw"
+hn=$(EARTH_NO_COLOR=1 EARTH_COLS=73 "$E/cmd/help")
+check "help: narrow: the hints are left out" 0 "$(printf '%s\n' "$hn" | grep -c 'asks')"
+check "help: narrow: fits 73 columns" yes "$([ "$(widest "$hn")" -le 73 ] && echo yes || echo "no: $(widest "$hn")")"
+check "help: no tty: no error" '' "$(EARTH_NO_COLOR=1 "$E/cmd/help" 2>&1 >/dev/null </dev/null)"
 pt=$(EARTH_FIX=$F EARTH_NO_COLOR=1 "$E/cmd/ports")
 has "ports: exposed door first" 'tcp   7000    ControlCenter' "$pt"
 has "ports: udp listeners too"  'udp   5353' "$pt"
@@ -248,18 +262,17 @@ earth
 sleep 4
 win=$(tmux list-windows -t main -F '#{window_id} #{@emux-earth}' | awk '$2 == 1 { print $1 }')
 check "opens a tagged earth window" 1 "$(printf '%s\n' "$win" | grep -c .)"
-check "six titled panes" 'CONNECTIONS DEVICE SEARCHER SHIELD SURROUNDINGS WI-FI' \
+check "five titled panes, two of them free" '? ? DEVICE SEARCHER WI-FI' \
 	"$(tmux list-panes -t "$win" -F '#{@earth-title}' | sort | paste -sd' ' -)"
-# pos <title> — "left top width height right-edge" of that pane
-pos() { tmux list-panes -t "$win" -F '#{@earth-title} #{pane_left} #{pane_top} #{pane_width} #{pane_height}' | awk -v t="$1" '$1 == t { print $2, $3, $4, $5, $2 + $4 }'; }
-check "DEVICE sits top-left"  '0 1' "$(pos DEVICE | cut -d' ' -f1,2)"
-check "SHIELD under DEVICE"   0 "$(pos SHIELD | cut -d' ' -f1)"
+# pos <title> — "left top width height right-edge bottom-edge" of that pane;
+# the two free ones ("?") come leftmost first
+pos() { tmux list-panes -t "$win" -F '#{@earth-title} #{pane_left} #{pane_top} #{pane_width} #{pane_height}' | awk -v t="$1" '$1 == t { print $2, $3, $4, $5, $2 + $4, $3 + $5 }' | sort -n; }
+check "DEVICE sits top-left, 22 rows" '0 1 22' "$(pos DEVICE | cut -d' ' -f1,2,4)"
+check "a free section under DEVICE, to the bottom" '0 24 47' "$(pos '?' | head -1 | cut -d' ' -f1,2,6)"
 check "WI-FI across the top right, 13 rows" '1 13 182' "$(pos WI-FI | awk '{ print $2, $4, $5 }')"
 check "WI-FI starts right of DEVICE" "$(($(pos DEVICE | awk '{ print $5 }') + 1))" "$(pos WI-FI | cut -d' ' -f1)"
-check "CONNECTIONS under WI-FI, on the left" "$(pos WI-FI | cut -d' ' -f1) 15" "$(pos CONNECTIONS | cut -d' ' -f1,2)" # 1 + 13 + border
-check "SURROUNDINGS beside it, to the right edge" "$(pos CONNECTIONS | cut -d' ' -f2) 182" \
-	"$(pos SURROUNDINGS | awk '{ print $2, $5 }')"
-check "SEARCHER spans the bottom" '0 182' "$(pos SEARCHER | awk '{ print $1, $3 }')"
+check "SEARCHER under WI-FI, down to the bottom" "$(pos WI-FI | cut -d' ' -f1) 15 47" "$(pos SEARCHER | cut -d' ' -f1,2,6)" # 1 + 13 + border
+check "a free column right of SEARCHER, to the edge" '15 182 47' "$(pos '?' | tail -1 | cut -d' ' -f2,5,6)"
 check "the searcher has focus" SEARCHER "$(tmux display -p -t "$win" '#{@earth-title}')"
 check "amber on black" 'fg=colour214,bg=colour16' "$(tmux show -wv -t "$win" window-style)"
 sleep 6
@@ -267,6 +280,11 @@ dev=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "DE
 has "the DEVICE pane is drawing" 'CPU' "$(tmux capture-pane -p -t "$dev")"
 wpane=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "WI-FI" { print $2 }')
 has "the WI-FI pane is drawing its boxes in a row" 'THIS MAC' "$(tmux capture-pane -p -t "$wpane")"
+# The searcher starts at its own (narrower) width: its help fits, unwrapped.
+spane=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "SEARCHER" { print $2 }')
+scap=$(tmux capture-pane -p -t "$spane")
+has "the searcher shows its help" 'find every device on this network' "$scap"
+check "the help is not wrapped (no hints on a narrow searcher)" 0 "$(printf '%s\n' "$scap" | grep -c 'noisy')"
 store=$(tmux display -p -t "$dev" '#{pane_start_command}' | awk '{ print $NF }' | tr -d '"')
 check "the store dir is private (700)" drwx------ "$(ls -ld "$store" | cut -c1-10)"
 

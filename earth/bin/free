@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# earth/bin/free — a free section of the window, kept for what comes next.
+#
+# Draws a quiet "free" and waits; it wakes only for a resize or a key.
+set -u
+here=${0%/*}
+# shellcheck source=earth/lib.sh
+. "$here/../lib.sh"
+
+earth_start
+while running; do
+	f_begin
+	f_add ''
+	f_add "${C_DIM}free$C_RST"
+	f_end
+	tick 30
+done

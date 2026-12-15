@@ -420,7 +420,7 @@ size() {
 		COLS=${EARTH_COLS:-60} ROWS=${EARTH_LINES:-20}
 		return
 	fi
-	s=$(stty size </dev/tty 2>/dev/null) || s=''
+	s=$(stty size 2>/dev/null </dev/tty) || s=''
 	ROWS=${s%% *} COLS=${s##* }
 	case $ROWS in '' | *[!0-9]*) ROWS=20 ;; esac
 	case $COLS in '' | *[!0-9]*) COLS=60 ;; esac

@@ -317,7 +317,10 @@ render() {
 	# RADIO · SPEED · THIS MAC · ROUTER. Four in a row when they fit (the two
 	# address boxes just fit a hardware ID), else two pairs; a narrow box gets
 	# its readings on shorter lines.
-	local bw=$(((w - 2 * 21 - 6) / 2)) in
+	# RADIO's longest line ("Wi-Fi 6E · 802.11ax · US") needs 28 columns and
+	# SPEED's 27; any more is shared out evenly.
+	local bw=$((w - 2 * 21 - 6 - 27)) in
+	[ "$bw" -gt $(((w - 2 * 21 - 6 + 1) / 2)) ] && bw=$(((w - 2 * 21 - 6 + 1) / 2))
 	if [ "$bw" -ge 28 ]; then
 		in=$((bw - 4))
 	else
@@ -358,7 +361,7 @@ render() {
 		v="${C_LBL}↓ $C_VAL$REPLY/s"
 		bytes "$up"
 		if [ "$wd" = 1 ]; then
-			put 2 "$v   ${C_LBL}↑ $C_VAL$REPLY/s"
+			put 2 "$v  ${C_LBL}↑ $C_VAL$REPLY/s"
 		else
 			put 2 "$v"
 			put 2 "${C_LBL}↑ $C_VAL$REPLY/s"

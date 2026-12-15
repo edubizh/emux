@@ -7,11 +7,12 @@
 #   2. builds the panes around itself:
 #
 #        ┌ DEVICE ──────┬ WI-FI ─────────────────────────┐
-#        │              ├ CONNECTIONS ───┬ SURROUNDINGS ─┤
-#        ├ SHIELD ──────┤                │               │
-#        ├ SEARCHER ────┴────────────────┴───────────────┤
-#        └───────────────────────────────────────────────┘
+#        │              ├ SEARCHER ──────────┬ ? ────────┤
+#        ├ ? ───────────┤                    │           │
+#        │              │                    │           │
+#        └──────────────┴────────────────────┴───────────┘
 #
+#      (the two "?" sections are free for now: bin/free);
 #   3. becomes the SEARCHER: your own shell, plus earth's commands.
 # A wrong password (three tries) closes the window; nothing is shown.
 #
@@ -109,39 +110,45 @@ fi
 # --- the panes ----------------------------------------------------------------
 W=$(tmux display -p -t "$pane" '#{window_width}')
 H=$(tmux display -p -t "$pane" '#{window_height}')
-srch=$((H * 21 / 100))
-[ "$srch" -lt 7 ] && srch=7
-[ "$srch" -gt 12 ] && srch=12
-top=$((H - srch - 1))
-# DEVICE + SHIELD on the left; WI-FI a wide band across the top right, with
-# CONNECTIONS and SURROUNDINGS side by side under it.
-c1=$((W * 31 / 100))
+rows=$((H - 1)) # the window's top row holds the pane titles
+# DEVICE on the left (wide enough that nothing in it is cut), a free section
+# under it; WI-FI across the top right, and under it the SEARCHER (where this
+# shell is) with a free column on its right, both down to the bottom.
+c1=$((W * 34 / 100))
 right=$((W - c1 - 1))
-sur=$((W * 32 / 100))
-# DEVICE needs ~22 rows (cards, cores, two rows of boxes) and WI-FI 13
-# (its signal wave and one row of boxes); SHIELD and the two below take the rest.
-dev=$((top * 60 / 100)) wifi=$((top * 40 / 100))
-[ "$dev" -gt 22 ] && dev=22
-[ "$wifi" -gt 13 ] && wifi=13
+free_r=$((right * 31 / 100))
+# DEVICE needs 22 rows (cards, cores, two rows of boxes), WI-FI 13 (its
+# signal wave and one row of boxes).
+dev=22 wifi=13
+[ "$dev" -gt $((rows * 60 / 100)) ] && dev=$((rows * 60 / 100))
+[ "$wifi" -gt $((rows * 40 / 100)) ] && wifi=$((rows * 40 / 100))
 
 bin=$EARTH_HOME/bin
 newpane() { tmux split-window -d -P -F '#{pane_id}' "$@"; }
-p_dev=$(newpane -v -b -t "$pane" -l "$top" "$bin/device" "$store")
-p_wifi=$(newpane -h -t "$p_dev" -l "$right" "$bin/wifi" "$store")
-p_shd=$(newpane -v -t "$p_dev" -l $((top - dev - 1)) "$bin/shield")
-# (the window's top row holds the pane titles, so the top panes share top - 1 rows)
-p_con=$(newpane -v -t "$p_wifi" -l $((top - wifi - 2)) "$bin/conns")
-p_sur=$(newpane -h -t "$p_con" -l "$sur" "$bin/surround" "$store")
+p_dev=$(newpane -h -b -t "$pane" -l "$c1" "$bin/device" "$store")
+p_free_l=$(newpane -v -t "$p_dev" -l $((rows - dev - 1)) "$bin/free")
+# (a pane on the top row gives one of its rows to the window's title row)
+p_wifi=$(newpane -v -b -t "$pane" -l $((wifi + 1)) "$bin/wifi" "$store")
+p_free_r=$(newpane -h -t "$pane" -l "$free_r" "$bin/free")
 tmux set -p -t "$p_dev" @earth-title DEVICE \; \
 	set -p -t "$p_wifi" @earth-title WI-FI \; \
-	set -p -t "$p_con" @earth-title CONNECTIONS \; \
-	set -p -t "$p_shd" @earth-title SHIELD \; \
-	set -p -t "$p_sur" @earth-title SURROUNDINGS \; \
+	set -p -t "$p_free_l" @earth-title '?' \; \
+	set -p -t "$p_free_r" @earth-title '?' \; \
 	set -p -t "$pane" @earth-title SEARCHER \; \
 	set -p -t "$pane" @earth-hint 'scan · who <ip> · ports · air · help ' \; \
 	select-pane -t "$pane"
 
 # --- become the searcher -------------------------------------------------------
+# tmux tells this pane's terminal its new size a moment after the splits: wait
+# for it (a second at most), so the shell and its help start at the right width.
+want=$(tmux display -p -t "$pane" '#{pane_width}')
+i=0
+while [ "$i" -lt 20 ]; do
+	s=$(stty size 2>/dev/null) || s=''
+	[ "${s##* }" = "$want" ] && break
+	sleep 0.05
+	i=$((i + 1))
+done
 printf '\033[2J\033[H'
 export EARTH_HOME EARTH_STORE="$store"
 case ${SHELL##*/} in

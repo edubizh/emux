@@ -2,7 +2,19 @@
 # help — the searcher's cheat sheet.
 # shellcheck source=earth/lib.sh
 . "${EARTH_HOME:-${0%/*}/..}/lib.sh"
-row() { pad "$1" 12; printf '    %s%s%s%s' "$C_VAL" "$REPLY" "$C_RST" "$C_LBL"; pad "$2" 46; printf '%s%s%s%s\n' "$REPLY" "$C_DIM" "$3" "$C_RST"; }
+# The hints on the right ("asks first") only when the terminal is wide enough
+# for them on the same line; the commands ask anyway.
+size
+row() {
+	pad "$1" 12
+	printf '    %s%s%s%s' "$C_VAL" "$REPLY" "$C_RST" "$C_LBL"
+	if [ "$COLS" -ge 84 ]; then
+		pad "$2" 46
+		printf '%s%s%s%s\n' "$REPLY" "$C_DIM" "${3:-}" "$C_RST"
+	else
+		printf '%s%s\n' "$2" "$C_RST"
+	fi
+}
 printf '\n  %sSEARCHER%s  %syour own terminal, plus:%s\n\n' "$C_HEAD" "$C_RST" "$C_LBL" "$C_RST"
 row scan 'find every device on this network' 'asks first — noisy'
 row 'who <ip>' 'what one device is, and its open doors' 'asks before knocking'

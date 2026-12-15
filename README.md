@@ -282,15 +282,17 @@ and every connection between them — amber on black, with red kept for problems
 ┌ DEVICE ──────────┬ WI-FI ────────────────────────────────────┐
 │ cpu · cores · gpu│ your signal over the noise, its last      │
 │ memory · heat ·  │ minutes · radio · speed · you → router    │
-│ power · battery  ├ CONNECTIONS ────────┬ SURROUNDINGS ───────┤
-├ SHIELD ──────────┤ every app talking   │ nearby Wi-Fi ·      │
-│ firewall · disk  │ out, and where to;  │ devices on your     │
-│ encryption · VPN │ open doors (ports), │ network · Bluetooth │
-│ sharing · DNS    │ and who can come in │                     │
-├ SEARCHER ────────┴─────────────────────┴─────────────────────┤
-│ your own terminal + scan · who <ip> · ports · air · help     │
-└──────────────────────────────────────────────────────────────┘
+│ power · battery  ├ SEARCHER ───────────────────┬ ? ──────────┤
+├ ? ───────────────┤ your own terminal + scan ·  │ free for now│
+│ free for now     │ who <ip> · ports · air ·    │             │
+│                  │ help                        │             │
+└──────────────────┴─────────────────────────────┴─────────────┘
 ```
+
+The window is being redesigned: the two `?` sections are free for now, and
+SHIELD, CONNECTIONS and SURROUNDINGS (`earth/bin/shield|conns|surround`) are
+out of it until we decide where they go. In the meantime the SEARCHER's
+`ports` and `air` show your open doors and the Wi-Fi around you.
 
 - **It asks for your password first**, and shows nothing until it is right.
   The password unlocks a few readings macOS keeps behind it (your Wi-Fi's
