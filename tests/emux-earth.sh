@@ -43,10 +43,13 @@ has() { # has <description> <substring> <text>
 widest() { printf '%s\n' "$1" | bash -c 'm=0; while IFS= read -r l; do [ ${#l} -gt $m ] && m=${#l}; done; echo $m'; }
 lines() { printf '%s\n' "$1" | wc -l | tr -d ' '; }
 
+# A few minutes of Wi-Fi signal (dBm) for the WI-FI pane's wave; the pane adds
+# the fixture's -70 as the newest sample.
+HIST='-62 -66 -71 -77 -70'
 # draw <pane> <cols> <rows> [store-dir] — one offline frame, no color
 draw() {
 	EARTH_FIX=$F EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=$2 EARTH_LINES=$3 \
-		EARTH_RATE='2202009 143360' "$E/bin/$1" "${4:-$F}" 2>&1
+		EARTH_RATE='2202009 143360' EARTH_HIST="$HIST" "$E/bin/$1" "${4:-$F}" 2>&1
 }
 
 # --- 0. bash 3.2 traps ----------------------------------------------------------
@@ -88,24 +91,44 @@ has "device: pressure, uptime"         '│ pressure  high        │  │ uptim
 has "device: swap"                     '│ swap      1.3 GB      │' "$d"
 has "device: high pressure lights 2 steps" "$(printf '\033[38;5;214m━━━━━━ \033[38;5;208m━━━━━━ \033[38;5;237m━━━━━━')" "$dc"
 
-w=$(draw wifi 58 17)
-has "wifi: name (root reading)"        '●  CONNECTED   Example Net' "$w"
-has "wifi: signal, noise, ratio cards" 'SIGNAL            NOISE             RATIO' "$w"
-has "wifi: their values"               '-70 dBm           -94 dBm           24 dB' "$w"
-has "wifi: their verdicts"             'fair              quiet             okay' "$w"
-has "wifi: signal-to-noise ratio"      '24 dB' "$w"
-has "wifi: ratio verdict"              'okay' "$w"
-has "wifi: band / channel / width"     '6 GHz · channel 117 · 80 MHz wide · US' "$w"
-has "wifi: standard"                   'Wi-Fi 6E · 802.11ax' "$w"
-has "wifi: link, MCS, streams"         '544 Mbps · MCS 5 · 2 streams' "$w"
-has "wifi: live traffic"               '↓ 2.0 MB/s     ↑ 140 KB/s' "$w"
-has "wifi: you + private address"      '192.168.1.23     06:aa:bb:cc:dd:ee  private' "$w"
-has "wifi: router + its radio ID"      '192.168.1.1      00:11:22:33:44:55' "$w"
+w=$(draw wifi 111 13)
+has "wifi: name + security"            '●  Example Net   WPA2 Enterprise' "$w"
+has "wifi: connected, on the right"    'WPA2 Enterprise                                                                   connected' "$w"
+has "wifi: signal card"                'SIGNAL' "$w"
+has "wifi: signal value"               '-70 dBm' "$w"
+has "wifi: signal's thin line + the wave, newest last" '━━━━╸─────────                                                                     ██▅▂▆▆ ─╮ -70 signal' "$w"
+has "wifi: its verdict, the gap (ratio)" 'fair                                                                               ██████  │ 24 dB okay' "$w"
+has "wifi: the noise floor"            '┈┈┈┈┈┈┈┈┈┈ ─╯ -94 noise' "$w"
+has "wifi: four boxes in a row"        '╭─ RADIO ────────────────────╮  ╭─ SPEED ────────────────────╮  ╭─ THIS MAC ────────╮  ╭─ ROUTER ──────────╮' "$w"
+has "wifi: band/channel/width, link, you, router" '│ 6 GHz · ch 117 · 80 MHz    │  │ 544 Mbps · MCS 5           │  │ 192.168.1.23      │  │ 192.168.1.1       │' "$w"
+has "wifi: standard, streams, MACs"    '│ Wi-Fi 6E · 802.11ax · US   │  │ 2 streams                  │  │ 06:aa:bb:cc:dd:ee │  │ 00:11:22:33:44:55 │' "$w"
+has "wifi: live traffic, private address" '│ ↓ 2.0 MB/s   ↑ 140 KB/s    │  │ private           │' "$w"
+check "wifi: fills its 13 rows exactly" 13 "$(lines "$w")"
+wm=$(draw wifi 58 22)
+has "wifi: narrower: two pairs, readings on shorter lines" '│ 6 GHz · ch 117         │  │ 544 Mbps · MCS 5       │' "$wm"
+has "wifi: narrower: width, country, streams" '│ 80 MHz · US            │  │ 2 streams              │' "$wm"
+wn=$(draw wifi 40 30)
+has "wifi: narrow: signal on one row"  'SIGNAL    -70 dBm  fair' "$wn"
+has "wifi: narrow: noise and ratio under the wave" 'noise -94 dBm · ratio 24 dB okay' "$wn"
+wc=$(EARTH_FIX=$F EARTH_ONCE=1 EARTH_COLS=111 EARTH_LINES=13 EARTH_HIST="$HIST" "$E/bin/wifi" "$F")
+has "wifi: a weak sample's tip is red" "$(printf '\033[1;38;5;196m▂')" "$wc"
+has "wifi: a fair sample's tip is orange" "$(printf '\033[38;5;208m▆▆')" "$wc"
+has "wifi: the wave's body is dark"    "$(printf '\033[38;5;235m██████')" "$wc"
+has "wifi: fair signal = orange value" "$(printf '\033[1m\033[38;5;208m-70\033[0m')" "$wc"
 nowd=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth-fix.XXXXXX")
 cp "$F"/* "$nowd/" && rm -f "$nowd/wdutil"
-w2=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=58 EARTH_LINES=17 "$E/bin/wifi" "$nowd")
+w2=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=111 EARTH_LINES=13 EARTH_RATE='2202009 143360' "$E/bin/wifi" "$nowd")
 has "wifi without root: name hidden"   'name hidden by macOS' "$w2"
 has "wifi without root: signal still"  '-70 dBm' "$w2"
+has "wifi without root: no streams, traffic moves up" '│ 544 Mbps · MCS 5           │' "$w2"
+has "wifi without root: traffic line"  '│ ↓ 2.0 MB/s   ↑ 140 KB/s    │' "$w2"
+sed 's/RSSI                 : -70 dBm/RSSI                 : -86 dBm/; s/Security             : WPA2 Enterprise/Security             : None/' "$F/wdutil" >"$nowd/wdutil"
+w3=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=111 EARTH_LINES=13 "$E/bin/wifi" "$nowd")
+has "wifi: weak signal"                'weak' "$w3"
+has "wifi: a small gap is marked just above the bracket" '8 dB poor' "$w3"
+has "wifi: open network, in words"     'open — no password, traffic is readable' "$w3"
+w3c=$(EARTH_FIX=$nowd EARTH_ONCE=1 EARTH_COLS=111 EARTH_LINES=13 "$E/bin/wifi" "$nowd")
+has "wifi: an open network is red"     "$(printf '\033[1;38;5;196mopen — no password')" "$w3c"
 rm -rf "$nowd"
 
 s=$(draw shield 56 20)
@@ -227,18 +250,23 @@ win=$(tmux list-windows -t main -F '#{window_id} #{@emux-earth}' | awk '$2 == 1 
 check "opens a tagged earth window" 1 "$(printf '%s\n' "$win" | grep -c .)"
 check "six titled panes" 'CONNECTIONS DEVICE SEARCHER SHIELD SURROUNDINGS WI-FI' \
 	"$(tmux list-panes -t "$win" -F '#{@earth-title}' | sort | paste -sd' ' -)"
-pos() { tmux list-panes -t "$win" -F '#{@earth-title} #{pane_left} #{pane_top} #{pane_width}' | awk -v t="$1" '$1 == t { print $2, $3, $4 }'; }
+# pos <title> — "left top width height right-edge" of that pane
+pos() { tmux list-panes -t "$win" -F '#{@earth-title} #{pane_left} #{pane_top} #{pane_width} #{pane_height}' | awk -v t="$1" '$1 == t { print $2, $3, $4, $5, $2 + $4 }'; }
 check "DEVICE sits top-left"  '0 1' "$(pos DEVICE | cut -d' ' -f1,2)"
 check "SHIELD under DEVICE"   0 "$(pos SHIELD | cut -d' ' -f1)"
-check "WI-FI beside DEVICE"   1 "$([ "$(pos WI-FI | cut -d' ' -f1)" -gt 0 ] && [ "$(pos WI-FI | cut -d' ' -f2)" = 1 ] && echo 1)"
-check "CONNECTIONS on the right, full height" 1 \
-	"$([ "$(pos CONNECTIONS | cut -d' ' -f1)" -gt "$(pos WI-FI | cut -d' ' -f1)" ] && echo 1)"
+check "WI-FI across the top right, 13 rows" '1 13 182' "$(pos WI-FI | awk '{ print $2, $4, $5 }')"
+check "WI-FI starts right of DEVICE" "$(($(pos DEVICE | awk '{ print $5 }') + 1))" "$(pos WI-FI | cut -d' ' -f1)"
+check "CONNECTIONS under WI-FI, on the left" "$(pos WI-FI | cut -d' ' -f1) 15" "$(pos CONNECTIONS | cut -d' ' -f1,2)" # 1 + 13 + border
+check "SURROUNDINGS beside it, to the right edge" "$(pos CONNECTIONS | cut -d' ' -f2) 182" \
+	"$(pos SURROUNDINGS | awk '{ print $2, $5 }')"
 check "SEARCHER spans the bottom" '0 182' "$(pos SEARCHER | awk '{ print $1, $3 }')"
 check "the searcher has focus" SEARCHER "$(tmux display -p -t "$win" '#{@earth-title}')"
 check "amber on black" 'fg=colour214,bg=colour16' "$(tmux show -wv -t "$win" window-style)"
 sleep 6
 dev=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "DEVICE" { print $2 }')
 has "the DEVICE pane is drawing" 'CPU' "$(tmux capture-pane -p -t "$dev")"
+wpane=$(tmux list-panes -t "$win" -F '#{@earth-title} #{pane_id}' | awk '$1 == "WI-FI" { print $2 }')
+has "the WI-FI pane is drawing its boxes in a row" 'THIS MAC' "$(tmux capture-pane -p -t "$wpane")"
 store=$(tmux display -p -t "$dev" '#{pane_start_command}' | awk '{ print $NF }' | tr -d '"')
 check "the store dir is private (700)" drwx------ "$(ls -ld "$store" | cut -c1-10)"
 

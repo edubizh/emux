@@ -279,15 +279,15 @@ One command opens a **third eye** for your Mac: your device, your surroundings,
 and every connection between them — amber on black, with red kept for problems.
 
 ```
-┌ DEVICE ──────────┬ WI-FI ────────────┬ CONNECTIONS ─────────┐
-│ cpu · cores · gpu│ signal · noise ·  │ every app talking    │
-│ memory · heat ·  │ ratio · channel · │ out, and where to    │
-│ power · battery  │ speed · traffic   │                      │
-├ SHIELD ──────────┼ SURROUNDINGS ─────┤ open doors (ports),  │
-│ firewall · disk  │ nearby Wi-Fi ·    │ and who can come in  │
-│ encryption · VPN │ devices on your   │                      │
-│ sharing · DNS    │ network · Bluetooth                      │
-├ SEARCHER ────────┴───────────────────┴──────────────────────┤
+┌ DEVICE ──────────┬ WI-FI ────────────────────────────────────┐
+│ cpu · cores · gpu│ your signal over the noise, its last      │
+│ memory · heat ·  │ minutes · radio · speed · you → router    │
+│ power · battery  ├ CONNECTIONS ────────┬ SURROUNDINGS ───────┤
+├ SHIELD ──────────┤ every app talking   │ nearby Wi-Fi ·      │
+│ firewall · disk  │ out, and where to;  │ devices on your     │
+│ encryption · VPN │ open doors (ports), │ network · Bluetooth │
+│ sharing · DNS    │ and who can come in │                     │
+├ SEARCHER ────────┴─────────────────────┴─────────────────────┤
 │ your own terminal + scan · who <ip> · ports · air · help     │
 └──────────────────────────────────────────────────────────────┘
 ```

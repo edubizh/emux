@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # earth/bin/wifi <store-dir> — the WI-FI pane: the network you are on.
 #
-#   Name, signal / noise / signal-to-noise ratio, band + channel + width, Wi-Fi
-#   standard, link rate, live traffic, security, your address + router, and a
-#   signal history.
+#   The name and its security, then the signal: its last few minutes drawn as
+#   a wave over the noise floor (the gap between them is the signal-to-noise
+#   ratio), heat-colored per sample. Under it four boxes: RADIO (band, channel,
+#   width, Wi-Fi standard, country), SPEED (link rate, MCS, streams, live
+#   traffic), THIS MAC (your address + private hardware ID) and ROUTER (its
+#   address + radio ID).
 #
 # The full picture comes from the root `wdutil info` record in the store dir.
 # Without it, it falls back to `system_profiler` (no name, no router ID).
@@ -136,118 +139,255 @@ private_mac() { # locally administered = a made-up (private) address
 
 # sep — the quiet separator between values on a row
 SEP="${C_DIM} · ${C_VAL}"
+C_FILL='' C_B=''
+if [ -n "$C_RST" ]; then
+	C_FILL=$'\033[38;5;235m' # the body of the wave: dark
+	C_B=$'\033[1m'
+fi
+FLOOR='' # the noise floor: a dotted line
+for ((i = 0; i < 300; i++)); do FLOOR=${FLOOR}┈; done
+
+# siglevel <dBm> — LV = the heat level of a signal (1 fine, 2 fair, 3 weak)
+# and Q its word.
+siglevel() {
+	if [ "$1" -ge -55 ]; then LV=1 Q=excellent
+	elif [ "$1" -ge -65 ]; then LV=1 Q=good
+	elif [ "$1" -ge -75 ]; then LV=2 Q=fair
+	else LV=3 Q=weak; fi
+}
+
+# wave <width> <floor dBm> — WV[0..3] = the signal history as a wave, top row
+# first: one column per sample (newest on the right) rising from the noise
+# floor, 32 steps over 54 dB. The tip of each column is in that sample's heat
+# color, the body below it dark.
+wave() {
+	local gw=$1 lo=$2 v L rt r g s n=0 R0 R1 R2 R3 K0='' K1='' K2='' K3=''
+	for v in $hist; do n=$((n + 1)); done
+	R0=${SP:0:$((gw - n))} R1=$R0 R2=$R0 R3=$R0
+	for v in $hist; do
+		L=$(((v - lo) * 32 / 54))
+		[ "$L" -lt 1 ] && L=1
+		[ "$L" -gt 32 ] && L=32
+		rt=$(((L - 1) / 8))
+		siglevel "$v"
+		tone "$LV"
+		g=${RAMP:$((L - rt * 8 - 1)):1}
+		for r in 0 1 2 3; do
+			if [ "$r" -lt "$rt" ]; then s=$C_FILL v='█'
+			elif [ "$r" = "$rt" ]; then s=$REPLY v=$g
+			else s='' v=' '; fi
+			case $r in
+			0) [ -n "$s" ] && [ "$s" != "$K0" ] && R0=$R0$s K0=$s; R0=$R0$v ;;
+			1) [ -n "$s" ] && [ "$s" != "$K1" ] && R1=$R1$s K1=$s; R1=$R1$v ;;
+			2) [ -n "$s" ] && [ "$s" != "$K2" ] && R2=$R2$s K2=$s; R2=$R2$v ;;
+			3) [ -n "$s" ] && [ "$s" != "$K3" ] && R3=$R3$s K3=$s; R3=$R3$v ;;
+			esac
+		done
+	done
+	WV=("$R3$C_RST" "$R2$C_RST" "$R1$C_RST" "$R0$C_RST")
+}
+
+# add <piece> — LINE gets <piece> (amber), after a " · " if it has one already.
+add() {
+	[ -n "$1" ] || return 0
+	if [ -n "$LINE" ]; then LINE=$LINE$SEP$1; else LINE=$C_VAL$1; fi
+}
+
+# put <n> <line> — add <line> to box n's lines (the array Bn), unless it is empty.
+put() {
+	[ -n "$2" ] && eval "B$1[\${#B$1[@]}]=\$2"
+	return 0
+}
 
 render() {
 	f_begin
-	local v w name
+	local w=$((COLS - 3)) t tw v
+	# The name and its security; "connected" on the right when it fits.
 	if [ "$active" = active ] && [ -n "$ip" ]; then
-		case $ssid in '' | '<redacted>' | None) name="${C_DIM}name hidden by macOS" ;; *) name="$C_VAL$ssid" ;; esac
 		dot ok
-		f_add "$REPLY  ${C_SEC}CONNECTED$C_RST   $name$C_RST"
+		case $ssid in
+		'' | '<redacted>' | None) t="$REPLY  ${C_DIM}name hidden by macOS$C_RST" tw=23 ;;
+		*) t="$REPLY  $C_HEAD$ssid$C_RST" tw=$((3 + ${#ssid})) ;;
+		esac
+		v=''
+		case $sec in
+		'') ;;
+		None | Open | open) v="${C_BAD}open — no password, traffic is readable" ;;
+		*WEP*) v="${C_BAD}$sec — broken, easy to crack" ;;
+		*) v="$C_LBL$sec" ;;
+		esac
+		local own='' # the security, on its own line when it doesn't fit beside the name
+		if [ -n "$v" ]; then
+			plain "$v"
+			if [ $((tw + 3 + ${#REPLY})) -le "$w" ]; then
+				t="$t   $v$C_RST" tw=$((tw + 3 + ${#REPLY}))
+			else
+				own="   $v"
+			fi
+		fi
+		[ $((tw + 12)) -le "$w" ] && t="$t${SP:0:$((w - tw - 9))}${C_DIM}connected$C_RST"
+		f_add "$t"
+		[ -n "$own" ] && f_add "$own$C_RST"
 	else
 		dot bad
 		f_add "$REPLY  ${C_BAD}NOT CONNECTED$C_RST"
 	fi
 	f_gap
 
-	# Signal, noise and their ratio, as cards.
-	local sq='' sp='' nq='' rv='' rq='' rp='' rt='' st=''
+	# The signal: a card, its history as a wave over the noise floor, and the
+	# gap between them (the ratio) marked on the right. Narrow: stacked.
+	local lo=${noise:--95} c='' q='' rv='' rc=$C_VAL rq='' cw=20 lw=19 gw i srow=-1 rr=-1
 	if [ -n "$rssi" ]; then
-		if [ "$rssi" -ge -55 ]; then sq=excellent
-		elif [ "$rssi" -ge -65 ]; then sq=good
-		elif [ "$rssi" -ge -75 ]; then sq=fair
-		else sq=weak st=bad; fi
-		sp=$(((rssi + 90) * 100 / 60)) # -90 dBm = empty, -30 dBm = full
-		[ "$sp" -lt 0 ] && sp=0
-	fi
-	if [ -n "$noise" ]; then
-		if [ "$noise" -le -90 ]; then nq=quiet; elif [ "$noise" -le -80 ]; then nq=some; else nq=noisy; fi
+		siglevel "$rssi"
+		tone "$LV"
+		c=$REPLY q=$Q
 	fi
 	if [ -n "$rssi" ] && [ -n "$noise" ]; then
-		rv=$((rssi - noise)) rp=$(((rssi - noise) * 2))
+		rv=$((rssi - noise))
 		if [ "$rv" -ge 40 ]; then rq=excellent
 		elif [ "$rv" -ge 25 ]; then rq=good
 		elif [ "$rv" -ge 15 ]; then rq=okay
-		else rq=poor rt=bad; fi
+		else rq=poor rc=$C_BAD; fi
 	fi
-	f_cards "SIGNAL|${rssi:-—}|${rssi:+ dBm}|$sp|$sq|$st" \
-		"NOISE|${noise:-—}|${noise:+ dBm}||$nq|" \
-		"RATIO|${rv:-—}|${rv:+ dB}|$rp|$rq|$rt"
-	f_gap
-
-	# The link itself.
-	if [ -n "$band" ]; then
-		v="$band GHz"
-		[ -n "$chan" ] && v="$v${SEP}channel $chan"
-		[ -n "$width" ] && v="$v$SEP$width MHz wide"
-		[ -n "$country" ] && v="$v$SEP$country"
-		f_row BAND "$v"
-	fi
-	if [ -n "$phy" ]; then
-		local std='' p=${phy#802.}
-		case $p in
-		*be*) std='Wi-Fi 7' ;;
-		*ax*) std='Wi-Fi 6'; [ "$band" = 6 ] && std='Wi-Fi 6E' ;;
-		*ac*) std='Wi-Fi 5' ;;
-		*n*) std='Wi-Fi 4' ;;
-		esac
-		f_row STANDARD "${std:+$std$SEP}802.$p"
-	fi
-	if [ -n "$rate" ]; then
-		v="$rate Mbps"
-		[ -n "$mcs" ] && v="$v${SEP}MCS $mcs"
-		[ -n "$nss" ] && v="$v$SEP$nss streams"
-		f_row LINK "$v"
-	fi
-	if [ -n "$down" ]; then
-		bytes "$down"
-		v="↓ $REPLY/s"
-		bytes "$up"
-		f_row TRAFFIC "$v     ↑ $REPLY/s"
-	fi
-	if [ -n "$sec" ]; then
-		case $sec in
-		None | Open | open) f_row SECURITY "${C_BAD}open — no password, traffic is readable" ;;
-		*WEP*) f_row SECURITY "${C_BAD}$sec — broken, easy to crack" ;;
-		*) f_row SECURITY "$sec" ;;
-		esac
-	fi
-	f_gap
-
-	# You and your router.
-	if [ -n "$ip" ]; then
-		pad "$ip" 17
-		v=$REPLY
-		if [ -n "$mac" ]; then
-			v="$v$mac"
-			if private_mac "$mac"; then v="$v  ${C_DIM}private"; else v="$v  ${C_BAD}real address"; fi
-		fi
-		f_row YOU "$v"
-	fi
-	if [ -n "$router" ]; then
-		pad "$router" 17
-		v=$REPLY
-		case $bssid in '' | '<redacted>' | None) ;; *) v="$v$bssid" ;; esac
-		f_row ROUTER "$v"
-	fi
-	f_gap
-
-	# Signal history: one sample a frame (3s), filling the line.
-	w=$((COLS - 3 - 16))
+	local wide=1
+	[ "$w" -lt $((cw + lw + 16)) ] && wide=0 cw=0 lw=0
+	gw=$((w - cw - lw))
+	# keep one sample per column of the wave
 	# shellcheck disable=SC2086 # one sample per word
 	set -- $hist
-	local n=$#
-	while [ "$n" -gt "$w" ]; do shift; n=$((n - 1)); done
+	while [ "$#" -gt "$gw" ]; do shift; done
 	hist=$*
-	if [ -n "$hist" ]; then
-		spark "$hist" -90 -30
-		f_add "${C_LBL}SIGNAL HISTORY  $C_VAL$REPLY$C_RST"
+	wave "$gw" "$lo"
+	if [ "$wide" = 1 ]; then
+		local card=() leg=()
+		pad SIGNAL "$cw"
+		card[0]="$C_LBL$REPLY$C_RST"
+		if [ -n "$rssi" ]; then
+			pad "$rssi dBm" "$cw"
+			card[1]="$C_B$c$rssi$C_RST$C_VAL dBm${REPLY:$((${#rssi} + 4))}$C_RST"
+			meter $(((rssi + 90) * 100 / 60)) 14
+			card[2]="${REPLY//$C_VAL/$c}${SP:0:$((cw - 14))}"
+		else
+			card[1]="${C_DIM}—${SP:0:$((cw - 1))}$C_RST"
+			card[2]=${SP:0:cw}
+		fi
+		pad "$q" "$cw"
+		card[3]="$C_DIM$REPLY$C_RST"
+		# The bracket: from the signal's row down to the floor.
+		if [ -n "$rssi" ]; then
+			i=$(((rssi - lo) * 32 / 54))
+			[ "$i" -lt 1 ] && i=1
+			[ "$i" -gt 32 ] && i=32
+			srow=$((3 - (i - 1) / 8))
+			rr=$(((srow + 4) / 2))
+			[ "$rr" = "$srow" ] && rr=$((srow - 1)) # no room inside: just above
+		fi
+		for i in 0 1 2 3; do
+			leg[i]=''
+			if [ "$i" = "$srow" ]; then
+				leg[i]=" ${C_BOX}─╮$C_RST $c$rssi$C_RST$C_DIM signal$C_RST"
+			elif [ "$srow" -ge 0 ] && [ "$i" -gt "$srow" ]; then
+				leg[i]="  ${C_BOX}│$C_RST"
+			fi
+			if [ "$i" = "$rr" ] && [ -n "$rv" ]; then
+				[ -n "${leg[i]}" ] || leg[i]='   '
+				leg[i]="${leg[i]} $rc$rv dB$C_RST$C_DIM $rq$C_RST"
+			fi
+		done
+		for i in 0 1 2 3; do f_add "${card[i]}${WV[i]}${leg[i]}"; done
+		v=''
+		if [ "$srow" -ge 0 ]; then v=" ${C_BOX}─╯$C_RST"; else v='   '; fi
+		[ -n "$noise" ] && v="$v $C_VAL$noise$C_RST$C_DIM noise$C_RST"
+		f_add "${SP:0:cw}$C_DIM${FLOOR:0:gw}$C_RST$v"
+	else
+		if [ -n "$rssi" ]; then
+			f_row SIGNAL "$C_B$c$rssi$C_RST$C_VAL dBm" "$q"
+		else
+			f_row SIGNAL "${C_DIM}—"
+		fi
+		for i in 0 1 2 3; do f_add "${WV[i]}"; done
+		f_add "$C_DIM${FLOOR:0:gw}$C_RST"
+		v=''
+		[ -n "$noise" ] && v="${C_LBL}noise $C_VAL$noise dBm"
+		[ -n "$rv" ] && v="$v${v:+$SEP}${C_LBL}ratio $rc$rv dB$C_RST$C_DIM $rq"
+		[ -n "$v" ] && f_add "$v$C_RST"
+	fi
+	f_gap
+
+	# RADIO · SPEED · THIS MAC · ROUTER. Four in a row when they fit (the two
+	# address boxes just fit a hardware ID), else two pairs; a narrow box gets
+	# its readings on shorter lines.
+	local bw=$(((w - 2 * 21 - 6) / 2)) in
+	if [ "$bw" -ge 28 ]; then
+		in=$((bw - 4))
+	else
+		in=$(((COLS - 5) / 2 - 4))
+		[ "$in" -lt 18 ] && in=$((COLS - 7)) # the pairs stack
+	fi
+	local std='' p=${phy#802.} wd=1
+	[ "$in" -ge 24 ] || wd=0
+	case $p in
+	*be*) std='Wi-Fi 7' ;;
+	*ax*) std='Wi-Fi 6'; [ "$band" = 6 ] && std='Wi-Fi 6E' ;;
+	*ac*) std='Wi-Fi 5' ;;
+	*n*) std='Wi-Fi 4' ;;
+	esac
+	B1=() B2=() B3=() B4=()
+	# RADIO — wide: band · channel · width / standard · country;
+	# narrow: band · channel / width · country / standard.
+	LINE=''
+	add "${band:+$band GHz}"
+	add "${chan:+ch $chan}"
+	if [ "$wd" = 1 ]; then add "${width:+$width MHz}"; else put 1 "$LINE"; LINE=''; fi
+	[ "$wd" = 0 ] && { add "${width:+$width MHz}"; add "$country"; }
+	put 1 "$LINE"
+	LINE=''
+	add "$std"
+	add "${phy:+802.$p}"
+	[ "$wd" = 1 ] && add "$country"
+	put 1 "$LINE"
+	# SPEED — the link rate and its make-up, then the traffic both ways.
+	if [ -n "$rate" ]; then
+		v="$C_HEAD$rate$C_RST$C_VAL Mbps"
+		[ -n "$mcs" ] && v="$v${SEP}MCS $mcs"
+		put 2 "$v"
+	fi
+	put 2 "${nss:+$C_VAL$nss streams}"
+	if [ -n "$down" ]; then
+		bytes "$down"
+		v="${C_LBL}↓ $C_VAL$REPLY/s"
+		bytes "$up"
+		if [ "$wd" = 1 ]; then
+			put 2 "$v   ${C_LBL}↑ $C_VAL$REPLY/s"
+		else
+			put 2 "$v"
+			put 2 "${C_LBL}↑ $C_VAL$REPLY/s"
+		fi
+	fi
+	put 3 "${ip:+$C_VAL$ip}"
+	put 3 "${mac:+$C_VAL$mac}"
+	if [ -n "$mac" ]; then
+		if private_mac "$mac"; then put 3 "${C_DIM}private"; else put 3 "${C_BAD}real address"; fi
+	fi
+	put 4 "${router:+$C_VAL$router}"
+	case $bssid in '' | '<redacted>' | None) ;; *) put 4 "$C_VAL$bssid" ;; esac
+	for v in 1 2 3 4; do eval "[ \${#B${v}[@]} -gt 0 ]" || put "$v" "${C_DIM}—"; done
+	if [ "$bw" -ge 28 ]; then
+		f_boxes "RADIO:$bw" "SPEED:$((w - 2 * 21 - 6 - bw))" 'THIS MAC:21' 'ROUTER:21'
+	else
+		BA=("${B1[@]}") BB=("${B2[@]}")
+		f_boxpair RADIO SPEED
+		f_gap
+		BA=("${B3[@]}") BB=("${B4[@]}")
+		f_boxpair 'THIS MAC' ROUTER
 	fi
 	f_end
 }
 
 earth_start
 n=0
+# Test hook: under EARTH_ONCE, EARTH_HIST="<dBm> <dBm> …" seeds the history.
+[ "$ONCE" = 1 ] && hist=${EARTH_HIST:-}
 while running; do
 	read_root
 	[ $((n % 4)) = 0 ] && read_addr
