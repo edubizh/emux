@@ -161,21 +161,6 @@ read_store() { # the root powermetrics record, and battery health from system_pr
 # watts <mW> — REPLY = "6.8"
 watts() { dec1 "$1" 1000; }
 
-# loadrow <label> <percent> <tail> — "LABEL   37%  ██████░░░░░   tail"
-loadrow() {
-	local p=$2 tw=12 bw
-	# label + "100%" + 2 + bar + 2 + tail fills the line, less both margins
-	bw=$((COLS - 2 - LW - 8 - tw))
-	[ "$bw" -lt 4 ] && bw=4
-	lpad "${p:-—}%" 4
-	[ -z "$p" ] && REPLY='   —'
-	local pct=$REPLY
-	bar "${p:-0}" "$bw"
-	local b=$REPLY
-	pad "$1" "$LW"
-	f_add "$C_LBL$REPLY$C_VAL$pct$C_RST  $b  $C_DIM$3$C_RST"
-}
-
 # corechips <label> <count> <"per-core loads"> <MHz> — one small dark
 # rectangle per core that fills from the bottom and brightens the harder that
 # core works (dark amber, amber, gold). Without the per-core reading (it needs
@@ -204,48 +189,6 @@ corechips() {
 	f_add "$s${f:+ $C_DIM$f$C_RST}"
 }
 
-# cards — CPU, GPU and MEMORY side by side: label, the number in bold, a thin
-# line that fills up, and a small caption. One-line bars when the pane is narrow.
-cards() {
-	local cw=$(((COLS - 2) / 3)) mw mp='' mv='' mc='' gc=''
-	[ "$cw" -gt 20 ] && cw=20
-	if [ "$mem_total" -gt 0 ]; then
-		mp=$((mem_used * 100 / mem_total))
-		dec1 "$mem_used" 1073741824
-		mv=$REPLY mc="of $((mem_total / 1073741824)) GB · $mp%"
-	fi
-	[ -n "$gpu_cores" ] && gc="$gpu_cores cores"
-	[ -n "$f_gpu" ] && [ "$f_gpu" -gt 0 ] && gc="$f_gpu MHz"
-	if [ "$cw" -lt 14 ]; then
-		loadrow CPU "$cpu" "${load:+load $load}"
-		loadrow GPU "$gpu" "$gc"
-		loadrow MEMORY "$mp" "${mv:+$mv / $((mem_total / 1073741824)) GB}"
-		return
-	fi
-	mw=$((cw - 3))
-	local l1='' l2='' l3='' l4='' k lab num unit pct cap
-	for k in cpu gpu mem; do
-		case $k in
-		cpu) lab=CPU num=${cpu:-—} unit=% pct=${cpu:-0} cap=${load:+load $load} ;;
-		gpu) lab=GPU num=${gpu:-—} unit=% pct=${gpu:-0} cap=$gc ;;
-		mem) lab=MEMORY num=${mv:-—} unit=' GB' pct=${mp:-0} cap=$mc ;;
-		esac
-		pad "$lab" "$cw"
-		l1="$l1$C_LBL$REPLY$C_RST"
-		pad "$num$unit" "$cw"
-		l2="$l2$C_HEAD$num$C_RST$C_VAL$unit${REPLY:${#num}+${#unit}}$C_RST"
-		meter "$pct" "$mw"
-		l3="$l3$REPLY   "
-		fit "$cap" $((cw - 1))
-		pad "$REPLY" "$cw"
-		l4="$l4$C_DIM$REPLY$C_RST"
-	done
-	f_add "$l1"
-	f_add "$l2"
-	f_add "$l3"
-	f_add "$l4"
-}
-
 render() {
 	f_begin
 	# The title: the Mac, its chip, and the chip's make-up (memory size is in
@@ -253,85 +196,86 @@ render() {
 	local t="$C_HEAD${model:-Mac}$C_RST" tw=${#model} piece
 	for piece in "$chip" "${nfast:+$((nfast + ${neff:-0}))-core CPU}" "${gpu_cores:+$gpu_cores-core GPU}"; do
 		[ -n "$piece" ] || continue
-		[ $((tw + 3 + ${#piece})) -le $((COLS - 2)) ] || break
+		[ $((tw + 3 + ${#piece})) -le $((COLS - 3)) ] || break
 		t="$t$C_DIM · $C_VAL$piece$C_RST"
 		tw=$((tw + 3 + ${#piece}))
 	done
 	f_add "$t"
 	f_gap
 
-	cards
+	# Row 1: what the chip is doing.
+	local mp='' mv='' mc='' gc=''
+	if [ "$mem_total" -gt 0 ]; then
+		mp=$((mem_used * 100 / mem_total))
+		dec1 "$mem_used" 1073741824
+		mv=$REPLY mc="of $((mem_total / 1073741824)) GB · $mp%"
+	fi
+	[ -n "$gpu_cores" ] && gc="$gpu_cores cores"
+	[ -n "$f_gpu" ] && [ "$f_gpu" -gt 0 ] && gc="$f_gpu MHz"
+	f_cards "CPU|${cpu:-—}|%|$cpu|${load:+load $load}|" \
+		"GPU|${gpu:-—}|%|$gpu|$gc|" \
+		"MEMORY|${mv:-—}| GB|$mp|$mc|"
 	f_gap
 	if [ -n "$nfast$neff$pm_fast$pm_eff" ]; then
 		corechips 'FAST CORES' "$nfast" "$pm_fast" "$f_fast"
-		f_gap
 		corechips EFFICIENT "$neff" "$pm_eff" "$f_eff"
+		f_gap
 	fi
-	f_gap
 
-	# HEAT: macOS's own thermal verdict, then whatever temperatures we have.
-	local h v
+	# Row 2: battery, heat, power.
+	local bv='—' bc='' ht='' hv='—' hc='' pv='—' pc='' pt=dim
+	if [ -n "$bat_pct" ]; then
+		bv=$bat_pct
+		local left=''
+		case $bat_left in *:*) [ "$bat_left" != 0:00 ] && left="${bat_left%:*}h${bat_left#*:}m" ;; esac
+		case $bat_state in
+		charging) bc="charging${left:+ · $left}" ;;
+		discharging) bc=${left:+$left left}; bc=${bc:-on battery} ;;
+		charged) bc=charged ;;
+		*) bc='plugged in' ;;
+		esac
+	fi
 	case $therm in
-	0) h="${C_VAL}normal" ;;
-	1) h="${C_VAL}warm" ;;
-	2) h="${C_BAD}hot · slowing down" ;;
-	3 | 4) h="${C_BAD}very hot" ;;
-	*) h="${C_DIM}—" ;;
+	0) hv=normal ;;
+	1) hv=warm ;;
+	2) hv=hot ht=bad hc='slowing down' ;;
+	3 | 4) hv='very hot' ht=bad ;;
 	esac
-	v=''
-	[ -n "$t_cpu" ] && v="$v   ${C_LBL}cpu $C_VAL${t_cpu}°C"
-	[ -n "$t_gpu" ] && v="$v   ${C_LBL}gpu $C_VAL${t_gpu}°C"
-	[ -n "$bat_temp" ] && v="$v   ${C_LBL}battery $C_VAL${bat_temp}°C"
-	f_row HEAT "$h$C_RST$v"
+	if [ -z "$hc" ]; then
+		if [ -n "$t_cpu$t_gpu" ]; then hc="cpu ${t_cpu:-—}° gpu ${t_gpu:-—}°"
+		elif [ -n "$bat_temp" ]; then hc="battery ${bat_temp}°C"; fi
+	fi
 	if [ -n "$w_all$w_cpu" ]; then
 		watts "${w_all:-$w_cpu}"
-		v="$REPLY W"
-		h=''
-		if [ -n "$w_cpu" ]; then watts "$w_cpu"; h="${C_LBL}cpu $C_VAL$REPLY"; fi
-		if [ -n "$w_gpu" ]; then watts "$w_gpu"; h="$h   ${C_LBL}gpu $C_VAL$REPLY"; fi
-		f_row POWER "$v   $h"
+		pv=$REPLY pt=''
+		if [ -n "$w_cpu" ]; then watts "$w_cpu"; pc="cpu $REPLY"; fi
+		if [ -n "$w_gpu" ]; then watts "$w_gpu"; pc="$pc gpu $REPLY"; fi
 	fi
-	case $pressure in
-	1) h="${C_VAL}normal" ;;
-	2) h="${C_BAD}high" ;;
-	4) h="${C_BAD}critical" ;;
-	*) h="${C_DIM}—" ;;
-	esac
-	v=''
-	if [ -n "$swap" ]; then
-		bytes $((swap * 1048576))
-		v="   ${C_LBL}swap $C_VAL$REPLY"
-	fi
-	f_row PRESSURE "$h$C_RST$v"
-
-	v=''
-	if [ -n "$bat_pct" ]; then
-		v="$bat_pct%"
-		case $bat_state in
-		charging) v="$v   ${C_LBL}charging" ;;
-		discharging) v="$v   ${C_LBL}on battery" ;;
-		charged) v="$v   ${C_LBL}charged" ;;
-		*) v="$v   ${C_LBL}plugged in" ;;
-		esac
-		case $bat_left in
-		*:*) [ "$bat_left" != 0:00 ] && v="$v   $C_VAL${bat_left%:*}h${bat_left#*:}m ${C_LBL}left" ;;
-		esac
-		f_row BATTERY "$v"
-	fi
-	if [ -n "$bat_health$bat_cycles" ]; then
-		v=''
-		[ -n "$bat_health" ] && v="$bat_health   "
-		[ -n "$bat_cycles" ] && v="$v$bat_cycles ${C_LBL}charge cycles"
-		f_row HEALTH "$v"
-	fi
-	if [ "$boot" -gt 0 ] && [ "$now0" -gt 0 ]; then
-		span $((now0 + SECONDS - boot))
-		f_row UPTIME "$REPLY"
-	fi
+	f_cards "BATTERY|$bv|${bat_pct:+%}|$bat_pct|$bc|" "HEAT|$hv|||$hc|$ht" "POWER|$pv|${pc:+ W}||$pc|$pt"
 	f_gap
 
-	# CPU history, one sample a frame (2s), filling the line.
-	local w=$((COLS - 2 - LW)) n=0
+	# Row 3: the quieter facts.
+	local rv='—' rt='' rc='' hh='—' hcc='' up='—'
+	case $pressure in
+	1) rv=normal ;;
+	2) rv=high rt=bad ;;
+	4) rv=critical rt=bad ;;
+	esac
+	if [ -n "$swap" ]; then
+		bytes $((swap * 1048576))
+		rc="swap $REPLY"
+	fi
+	[ -n "$bat_health" ] && hh=$bat_health
+	[ -n "$bat_cycles" ] && hcc="$bat_cycles cycles"
+	if [ "$boot" -gt 0 ] && [ "$now0" -gt 0 ]; then
+		span $((now0 + SECONDS - boot))
+		up=$REPLY
+	fi
+	f_cards "MEMORY PRESSURE|$rv|||$rc|$rt" "BATTERY HEALTH|$hh|||$hcc|" "UPTIME|$up|||since restart|"
+	f_gap
+
+	# CPU history: one sample a frame (2s), filling the line.
+	local w=$((COLS - 3 - 13)) n=0
 	# shellcheck disable=SC2086 # one sample per word
 	set -- $hist
 	n=$#
@@ -339,7 +283,7 @@ render() {
 	hist=$*
 	if [ -n "$hist" ]; then
 		spark "$hist" 0 100
-		f_row HISTORY "$REPLY"
+		f_add "${C_LBL}CPU HISTORY  $C_VAL$REPLY$C_RST"
 	fi
 	f_end
 }

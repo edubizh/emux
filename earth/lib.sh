@@ -21,7 +21,7 @@ ESC=$'\033'
 
 # shellcheck disable=SC2034 # the palette is used by the panes that source this
 if [ "${EARTH_NO_COLOR:-}" = 1 ]; then
-	C_VAL='' C_LBL='' C_HEAD='' C_DIM='' C_TRK='' C_BAD='' C_RST=''
+	C_VAL='' C_LBL='' C_HEAD='' C_DIM='' C_TRK='' C_BAD='' C_SEC='' C_RST=''
 else
 	C_VAL=$'\033[38;5;214m'    # values: bright amber
 	C_LBL=$'\033[38;5;136m'    # labels: muted amber
@@ -29,6 +29,7 @@ else
 	C_DIM=$'\033[38;5;94m'     # units, hints, rules: dark amber
 	C_TRK=$'\033[38;5;237m'    # the empty part of a bar
 	C_BAD=$'\033[1;38;5;196m'  # problems: red
+	C_SEC=$'\033[1;38;5;136m'  # section headings: bold muted amber
 	C_RST=$'\033[0m'
 fi
 
@@ -155,9 +156,9 @@ f_begin() {
 	FG=()
 }
 
-# f_add <line> — one line, with the 1-column left margin.
+# f_add <line> — one line, with the 2-column left margin.
 f_add() {
-	FL[FN]=" $1"
+	FL[FN]="  $1"
 	FG[FN]=0
 	FN=$((FN + 1))
 }
@@ -171,24 +172,70 @@ f_gap() {
 	FN=$((FN + 1))
 }
 
-# f_head <title> [note] — a section heading with a dark rule to the edge.
+# f_head <title> [note] — a section heading: a quiet bold label and a dim
+# note (a count, a hint). No rule lines: space separates the sections.
 f_head() {
-	local t=$1 n=${2:-} w
-	if [ -n "$n" ]; then
-		w=$((COLS - 5 - ${#t} - ${#n}))
-		[ "$w" -lt 0 ] && w=0
-		f_add "$C_HEAD$t$C_RST  $C_LBL$n$C_RST $C_DIM${RULE:0:w}$C_RST"
-	else
-		w=$((COLS - 3 - ${#t}))
-		[ "$w" -lt 0 ] && w=0
-		f_add "$C_HEAD$t$C_RST $C_DIM${RULE:0:w}$C_RST"
-	fi
+	f_add "$C_SEC$1$C_RST${2:+   $C_DIM$2$C_RST}"
 }
 
 # f_row <label> <value> [note] — "LABEL     value  note".
 f_row() {
 	pad "$1" "$LW"
 	f_add "$C_LBL$REPLY$C_VAL$2$C_RST${3:+  $C_DIM$3$C_RST}"
+}
+
+# f_cards <spec>… — up to three cards side by side, the dashboard's headline
+# numbers. A spec is "label|value|unit|percent|caption|tone":
+#   LABEL        (muted)
+#   value unit   (the value bold gold — red when tone is "bad", dim when "dim")
+#   ━━━━━╸────   (a thin fill line, when there is a percent)
+#   caption      (dim)
+# On a narrow pane each card becomes one "LABEL  value unit  caption" row.
+f_cards() {
+	local cw mw spec lab val unit pct cap tone vc l1='' l2='' l3='' l4='' m=0 c=0
+	cw=$(((COLS - 3) / 3))
+	[ "$cw" -gt 20 ] && cw=20
+	mw=$((cw - 3))
+	for spec in "$@"; do
+		IFS='|' read -r lab val unit pct cap tone <<EOF
+$spec
+EOF
+		case $tone in bad) vc=$C_BAD ;; dim) vc=$C_DIM ;; *) vc=$C_HEAD ;; esac
+		if [ "$cw" -lt 14 ]; then
+			f_row "$lab" "$vc$val$C_RST$C_VAL$unit" "$cap"
+			continue
+		fi
+		pad "$lab" "$cw"
+		l1="$l1$C_LBL$REPLY$C_RST"
+		pad "$val$unit" "$cw"
+		l2="$l2$vc$val$C_RST$C_VAL$unit${REPLY:${#val}+${#unit}}$C_RST"
+		if [ -n "$pct" ]; then
+			meter "$pct" "$mw"
+			l3="$l3$REPLY   "
+			m=1
+		else
+			l3="$l3${SP:0:cw}"
+		fi
+		fit "$cap" $((cw - 2)) # at least two spaces before the next card
+		pad "$REPLY" "$cw"
+		l4="$l4$C_DIM$REPLY$C_RST"
+		[ -n "$cap" ] && c=1
+	done
+	[ "$cw" -lt 14 ] && return
+	f_add "$l1"
+	f_add "$l2"
+	[ "$m" = 1 ] && f_add "$l3"
+	[ "$c" = 1 ] && f_add "$l4"
+}
+
+# dot <ok|bad|na> — REPLY = a status dot: amber when fine, red when it needs
+# fixing, dim when neutral or unknown.
+dot() {
+	case $1 in
+	ok) REPLY="${C_VAL}●$C_RST" ;;
+	bad) REPLY="${C_BAD}●$C_RST" ;;
+	*) REPLY="${C_DIM}●$C_RST" ;;
+	esac
 }
 
 # plain <line> — REPLY = <line> without its color codes. (A plain loop: an

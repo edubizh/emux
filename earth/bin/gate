@@ -28,12 +28,12 @@ pane=${TMUX_PANE:-}
 look() {
 	tmux set -w -t "$pane" window-style 'fg=colour214,bg=colour16' \; \
 		set -w -t "$pane" window-active-style 'fg=colour214,bg=colour16' \; \
-		set -w -t "$pane" pane-border-style 'fg=colour94,bg=colour16' \; \
-		set -w -t "$pane" pane-active-border-style 'fg=colour214,bg=colour16' \; \
+		set -w -t "$pane" pane-border-style 'fg=colour236,bg=colour16' \; \
+		set -w -t "$pane" pane-active-border-style 'fg=colour136,bg=colour16' \; \
 		set -w -t "$pane" pane-border-lines single \; \
 		set -w -t "$pane" pane-border-status top \; \
 		set -w -t "$pane" pane-border-format \
-		'#[fg=colour220,bold] #{@earth-title} #[fg=colour136,nobold]#{@earth-hint}' \; \
+		'#[fg=colour220,bold] #{@earth-title} #[fg=colour94,nobold]#{@earth-hint}' \; \
 		set -w -t "$pane" automatic-rename off \; \
 		set -p -t "$pane" @earth-title EARTH
 }

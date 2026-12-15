@@ -77,63 +77,64 @@ $REPLY
 EOF
 }
 
-issues=0 good=0
-# check <state> <good-state> <LABEL> <note-when-good> <note-when-bad>
-check() {
-	local mark note
-	if [ -z "$1" ]; then
-		mark="${C_DIM}·" note="${C_DIM}unknown"
-	elif [ "$1" = "$2" ]; then
-		mark="${C_VAL}✓" note="$C_DIM$4"
-		good=$((good + 1))
-	else
-		mark="${C_BAD}✗" note="$C_BAD$5"
-		issues=$((issues + 1))
-	fi
-	pad "$3" 18
-	local lab=$REPLY
-	pad "${1:-—}" 5
-	f_add "$mark$C_RST  $C_LBL$lab$C_VAL$REPLY$C_RST $note$C_RST"
+# The switches, as "state|safe-state|NAME|meaning when safe|meaning when not".
+switches() {
+	SW=("$fw|on|FIREWALL|blocks incoming|lets anyone connect in"
+		"$stealth|on|STEALTH MODE|ignores pings|answers pings"
+		"$fv|on|FILEVAULT|disk encrypted|disk readable"
+		"$sip|on|SYSTEM INTEGRITY|system files locked|system unprotected"
+		"$gk|on|GATEKEEPER|unknown apps blocked|any app can run"
+		"$priv|on|PRIVATE WI-FI|random address|real address shown"
+		"$ssh|off|REMOTE LOGIN|nobody can SSH in|SSH is open"
+		"$screen|off|SCREEN SHARING|screen closed|screen can be viewed"
+		"$files|off|FILE SHARING|files closed|files are shared")
 }
 
 render() {
 	f_begin
-	issues=0 good=0
-	# The summary line is drawn last into slot 0, once the counts are known.
-	f_add ''
+	switches
+	local i st safe name ok bad issues=0 good=0 d note
+	for i in "${SW[@]}"; do
+		IFS='|' read -r st safe name ok bad <<EOF
+$i
+EOF
+		[ -z "$st" ] && continue
+		if [ "$st" = "$safe" ]; then good=$((good + 1)); else issues=$((issues + 1)); fi
+	done
+
+	# Cards: what needs fixing, what is locked, the VPN.
+	local vc it='' ic=''
+	if [ "$vpn" = on ]; then vc='traffic tunneled'
+	elif [ "$vpn_n" -gt 0 ]; then vc="$vpn_n set up"
+	else vc='none set up'; fi
+	[ "$issues" -gt 0 ] && it=bad ic='needs attention'
+	f_cards "TO FIX|$issues|||$ic|$it" "LOCKED|$good|||of $((good + issues)) checked|" "VPN|$vpn|||$vc|"
 	f_gap
-	check "$fw" on FIREWALL 'blocks incoming' 'lets anyone connect in'
-	check "$stealth" on 'STEALTH MODE' 'ignores pings' 'answers pings'
-	check "$fv" on FILEVAULT 'disk encrypted' 'disk readable'
-	check "$sip" on 'SYSTEM INTEGRITY' 'system files locked' 'system unprotected'
-	check "$gk" on GATEKEEPER 'unknown apps blocked' 'any app can run'
-	check "$priv" on 'PRIVATE WI-FI' 'random address' 'real address shown'
-	local v n
-	if [ "$vpn" = on ]; then n="${C_DIM}traffic tunneled"
-	elif [ "$vpn_n" -gt 0 ]; then n="${C_DIM}$vpn_n set up"
-	else n="${C_DIM}none set up"; fi
-	pad VPN 18
-	v=$REPLY
-	pad "$vpn" 5
-	f_add "${C_DIM}·$C_RST  $C_LBL$v$C_VAL$REPLY$C_RST $n$C_RST"
-	check "$ssh" off 'REMOTE LOGIN' 'nobody can SSH in' 'SSH is open'
-	check "$screen" off 'SCREEN SHARING' 'screen closed' 'screen can be viewed'
-	check "$files" off 'FILE SHARING' 'files closed' 'files are shared'
+
+	# Every switch: a status dot, its name, its state, what that means.
+	for i in "${SW[@]}"; do
+		IFS='|' read -r st safe name ok bad <<EOF
+$i
+EOF
+		if [ -z "$st" ]; then dot na; d=$REPLY note="${C_DIM}unknown"
+		elif [ "$st" = "$safe" ]; then dot ok; d=$REPLY note="$C_DIM$ok"
+		else dot bad; d=$REPLY note="$C_BAD$bad"; fi
+		pad "$name" 18
+		name=$REPLY
+		pad "${st:-—}" 6
+		f_add "$d  $C_LBL$name$C_VAL$REPLY$C_RST$note$C_RST"
+	done
 	f_gap
+
+	# Who answers your DNS lookups.
 	# shellcheck disable=SC2086 # one server per word
 	set -- $dns
 	if [ "$#" -gt 0 ]; then
-		f_row DNS "$1" 'answers your lookups'
+		local v=$1
 		shift
-		for v in "$@"; do f_row '' "$v"; done
+		for i in "$@"; do v="$v$C_DIM · $C_VAL$i"; done
+		f_row DNS "$v"
 	fi
-	if [ "$issues" -gt 0 ]; then
-		v="$C_BAD$issues to fix$C_RST   $C_LBL$good locked"
-		[ "$issues" = 1 ] && v="${C_BAD}1 to fix$C_RST   $C_LBL$good locked"
-	else
-		v="${C_HEAD}all locked$C_RST   $C_LBL$good of $good"
-	fi
-	FL[0]=" $v$C_RST"
 	f_end
 }
 

@@ -134,64 +134,53 @@ private_mac() { # locally administered = a made-up (private) address
 	return 1
 }
 
-# num <n> <unit> — REPLY = "  -70 dBm" (number right-aligned in 4)
-num() {
-	lpad "$1" 4
-	REPLY="$REPLY $2"
-}
+# sep — the quiet separator between values on a row
+SEP="${C_DIM} · ${C_VAL}"
 
 render() {
 	f_begin
-	local v n w name
+	local v w name
 	if [ "$active" = active ] && [ -n "$ip" ]; then
-		name=$ssid
-		case $name in '' | '<redacted>' | None) name="${C_DIM}name hidden by macOS" ;; *) name="$C_VAL$name" ;; esac
-		f_add "${C_HEAD}● CONNECTED$C_RST   $name$C_RST"
+		case $ssid in '' | '<redacted>' | None) name="${C_DIM}name hidden by macOS" ;; *) name="$C_VAL$ssid" ;; esac
+		dot ok
+		f_add "$REPLY  ${C_SEC}CONNECTED$C_RST   $name$C_RST"
 	else
-		f_add "${C_BAD}○ NOT CONNECTED$C_RST"
+		dot bad
+		f_add "$REPLY  ${C_BAD}NOT CONNECTED$C_RST"
 	fi
 	f_gap
 
+	# Signal, noise and their ratio, as cards.
+	local sq='' sp='' nq='' rv='' rq='' rp='' rt='' st=''
 	if [ -n "$rssi" ]; then
-		local q lit
-		if [ "$rssi" -ge -55 ]; then lit=4 q=excellent
-		elif [ "$rssi" -ge -65 ]; then lit=3 q=good
-		elif [ "$rssi" -ge -75 ]; then lit=2 q=fair
-		else lit=1 q="${C_BAD}weak"; fi
-		# four rising bars, the first <lit> of them lit
-		local b=1
-		v=''
-		while [ "$b" -le 4 ]; do
-			if [ "$b" -le "$lit" ]; then v="$v$C_VAL"; else v="$v$C_TRK"; fi
-			v="$v${RAMP:$((b * 2 - 1)):1}"
-			b=$((b + 1))
-		done
-		num "$rssi" dBm
-		f_row SIGNAL "$REPLY   $v$C_RST   $C_LBL$q"
+		if [ "$rssi" -ge -55 ]; then sq=excellent
+		elif [ "$rssi" -ge -65 ]; then sq=good
+		elif [ "$rssi" -ge -75 ]; then sq=fair
+		else sq=weak st=bad; fi
+		sp=$(((rssi + 90) * 100 / 60)) # -90 dBm = empty, -30 dBm = full
+		[ "$sp" -lt 0 ] && sp=0
 	fi
 	if [ -n "$noise" ]; then
-		num "$noise" dBm
-		f_row NOISE "$REPLY"
+		if [ "$noise" -le -90 ]; then nq=quiet; elif [ "$noise" -le -80 ]; then nq=some; else nq=noisy; fi
 	fi
 	if [ -n "$rssi" ] && [ -n "$noise" ]; then
-		local snr=$((rssi - noise)) q bw
-		if [ "$snr" -ge 40 ]; then q=excellent
-		elif [ "$snr" -ge 25 ]; then q=good
-		elif [ "$snr" -ge 15 ]; then q=okay
-		else q="${C_BAD}poor"; fi
-		bw=$((COLS - 2 - LW - 10 - 12))
-		[ "$bw" -lt 4 ] && bw=4
-		bar $((snr * 2)) "$bw"
-		v=$REPLY
-		num "$snr" "dB "
-		f_row RATIO "$REPLY  $v  $C_LBL$q"
+		rv=$((rssi - noise)) rp=$(((rssi - noise) * 2))
+		if [ "$rv" -ge 40 ]; then rq=excellent
+		elif [ "$rv" -ge 25 ]; then rq=good
+		elif [ "$rv" -ge 15 ]; then rq=okay
+		else rq=poor rt=bad; fi
 	fi
+	f_cards "SIGNAL|${rssi:-—}|${rssi:+ dBm}|$sp|$sq|$st" \
+		"NOISE|${noise:-—}|${noise:+ dBm}||$nq|" \
+		"RATIO|${rv:-—}|${rv:+ dB}|$rp|$rq|$rt"
 	f_gap
 
+	# The link itself.
 	if [ -n "$band" ]; then
 		v="$band GHz"
-		[ -n "$chan" ] && v="$v   ${C_LBL}channel $C_VAL$chan"
-		[ -n "$width" ] && v="$v   $C_VAL$width MHz ${C_LBL}wide"
+		[ -n "$chan" ] && v="$v${SEP}channel $chan"
+		[ -n "$width" ] && v="$v$SEP$width MHz wide"
+		[ -n "$country" ] && v="$v$SEP$country"
 		f_row BAND "$v"
 	fi
 	if [ -n "$phy" ]; then
@@ -202,19 +191,19 @@ render() {
 		*ac*) std='Wi-Fi 5' ;;
 		*n*) std='Wi-Fi 4' ;;
 		esac
-		f_row STANDARD "${std:+$std   }${C_LBL}802.$p"
+		f_row STANDARD "${std:+$std$SEP}802.$p"
 	fi
 	if [ -n "$rate" ]; then
 		v="$rate Mbps"
-		[ -n "$mcs" ] && v="$v   ${C_LBL}MCS $C_VAL$mcs"
-		[ -n "$nss" ] && v="$v   $C_VAL$nss ${C_LBL}streams"
+		[ -n "$mcs" ] && v="$v${SEP}MCS $mcs"
+		[ -n "$nss" ] && v="$v$SEP$nss streams"
 		f_row LINK "$v"
 	fi
 	if [ -n "$down" ]; then
 		bytes "$down"
 		v="↓ $REPLY/s"
 		bytes "$up"
-		f_row TRAFFIC "$v   ↑ $REPLY/s"
+		f_row TRAFFIC "$v     ↑ $REPLY/s"
 	fi
 	if [ -n "$sec" ]; then
 		case $sec in
@@ -225,12 +214,13 @@ render() {
 	fi
 	f_gap
 
+	# You and your router.
 	if [ -n "$ip" ]; then
 		pad "$ip" 17
 		v=$REPLY
 		if [ -n "$mac" ]; then
 			v="$v$mac"
-			if private_mac "$mac"; then v="$v  ${C_LBL}private"; else v="$v  ${C_BAD}real address"; fi
+			if private_mac "$mac"; then v="$v  ${C_DIM}private"; else v="$v  ${C_BAD}real address"; fi
 		fi
 		f_row YOU "$v"
 	fi
@@ -240,18 +230,18 @@ render() {
 		case $bssid in '' | '<redacted>' | None) ;; *) v="$v$bssid" ;; esac
 		f_row ROUTER "$v"
 	fi
-	[ -n "$country" ] && f_row COUNTRY "$country"
 	f_gap
 
-	w=$((COLS - 2 - LW))
+	# Signal history: one sample a frame (3s), filling the line.
+	w=$((COLS - 3 - 16))
 	# shellcheck disable=SC2086 # one sample per word
 	set -- $hist
-	n=$#
+	local n=$#
 	while [ "$n" -gt "$w" ]; do shift; n=$((n - 1)); done
 	hist=$*
 	if [ -n "$hist" ]; then
 		spark "$hist" -90 -30
-		f_row HISTORY "$REPLY"
+		f_add "${C_LBL}SIGNAL HISTORY  $C_VAL$REPLY$C_RST"
 	fi
 	f_end
 }

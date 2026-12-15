@@ -20,7 +20,9 @@ read_all() {
 	function app(c,   i, n, p) {       # "/Applications/Slack.app/Contents/…" -> "Slack"
 		i = index(c, ".app/")
 		if (i) c = substr(c, 1, i - 1)
-		if (c !~ /\//) { sub(/ .*/, "", c); return c } # a process title: "claude bg-spare"
+		# A process that renamed itself ("claude bg-spare", "npm exec @x/y@1 --z")
+		# is not a path: its first word is the name.
+		if (c !~ /^\// || index(c, " ") && index(c, " ") < index(c, "/")) { sub(/ .*/, "", c); return c }
 		n = split(c, p, "/")
 		# ".../claude/versions/2.1.337" -> "claude": skip version-ish parts
 		while (n > 1 && (p[n] ~ /^[0-9][0-9.]*$/ || p[n] == "versions" || p[n] == "bin" || p[n] == "Current")) n--
@@ -118,14 +120,17 @@ EOF
 	local door_rows=$ndoor cap=$((ROWS * 40 / 100 - 3))
 	[ "$cap" -lt 3 ] && cap=3
 	[ "$door_rows" -gt "$cap" ] && door_rows=$cap
-	local conn_rows=$((ROWS - 2 - 1 - 3 - door_rows - 1))
+	local conn_rows=$((ROWS - 4 - 2 - 1 - 3 - door_rows - 1))
 
 	local wa=20 wt=$((COLS - 2 - 2 - 20 - 7 - 6))
 	[ "$wt" -gt 40 ] && wt=40
 	[ "$wt" -lt 12 ] && wt=12
-	local note="$total live · $napps apps"
-	[ "$nlocal" -gt 0 ] && note="$note · $nlocal on your network"
-	f_head "TALKING OUT" "$note"
+	# Headline cards: connections, apps, open doors.
+	local dt=''
+	[ "$nnet" -gt 0 ] && dt=bad
+	f_cards "LIVE|$total|||$nlocal on your network|" "APPS|$napps|||talking out|" "EXPOSED|$nnet|||of $ndoor open doors|$dt"
+	f_gap
+	f_head "TALKING OUT"
 	pad APP "$wa"
 	local h=$REPLY
 	pad TO "$wt"
@@ -160,8 +165,8 @@ EOF
 				who=$cur
 				apps_shown=$((apps_shown + 1))
 			fi
-			pad "$who" "$wa"
-			w=$REPLY
+			pad "$who" $((wa - 1)) # always a space before the address
+			w="$REPLY "
 			pad "$a" "$wt"
 			t=$REPLY
 			lpad "$b" 5
@@ -189,11 +194,7 @@ EOF
 	[ "$total" = 0 ] && f_add "  ${C_DIM}nothing is talking out$C_RST"
 	f_gap
 
-	if [ "$nnet" -gt 0 ]; then
-		f_head "OPEN DOORS" "$ndoor open · $nnet reachable from the network"
-	else
-		f_head "OPEN DOORS" "$ndoor open · none reachable from the network"
-	fi
+	f_head "OPEN DOORS"
 	pad APP "$wa"
 	h=$REPLY
 	pad PORT 8
@@ -203,10 +204,13 @@ EOF
 		pad "${DN[i]}" "$wa"
 		a=$REPLY
 		pad "${DP[i]}" 8
+		local p=$REPLY
 		if [ "${DR[i]}" = net ]; then
-			f_add "  $C_VAL$a$REPLY${C_BAD}✗ the network$C_RST"
+			dot bad
+			f_add "  $C_VAL$a$p$REPLY  ${C_BAD}the network$C_RST"
 		else
-			f_add "  $C_VAL$a$REPLY${C_LBL}✓ this Mac only$C_RST"
+			dot ok
+			f_add "  $C_VAL$a$p$REPLY  ${C_DIM}this Mac only$C_RST"
 		fi
 	done
 	[ "$ndoor" -gt "$door_rows" ] && f_add "  ${C_DIM}… $((ndoor - door_rows)) more · type ${C_LBL}ports$C_DIM to see all$C_RST"
