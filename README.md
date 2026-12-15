@@ -280,8 +280,8 @@ and every connection between them — amber on black, with red kept for problems
 
 ```
 ┌ DEVICE ──────────┬ WI-FI ────────────────────────────────────┐
-│ cpu · cores · gpu│ your signal over the noise, its last      │
-│ memory · heat ·  │ minutes · radio · speed · you → router    │
+│ cpu · cores · gpu│ your Mac ── the radio wave ── your router │
+│ memory · heat ·  │ radio · speed · traffic · signal history  │
 │ power · battery  ├ SEARCHER ───────────────────┬ ? ──────────┤
 ├ ? ───────────────┤ your own terminal + scan ·  │ free for now│
 │ free for now     │ who <ip> · ports · air ·    │             │

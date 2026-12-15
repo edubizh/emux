@@ -164,13 +164,17 @@ f_add() {
 	FN=$((FN + 1))
 }
 
-# f_gap — a blank line for air; dropped first when the pane is short.
+# f_gap [n] — blank lines for air; dropped first when the pane is short.
 f_gap() {
-	# never two in a row, never first
+	# never after another gap, never first
 	[ "$FN" -gt 0 ] && [ "${FG[FN - 1]}" != 1 ] || return 0
-	FL[FN]=''
-	FG[FN]=1
-	FN=$((FN + 1))
+	local n=${1:-1}
+	while [ "$n" -gt 0 ]; do
+		FL[FN]=''
+		FG[FN]=1
+		FN=$((FN + 1))
+		n=$((n - 1))
+	done
 }
 
 # f_head <title> [note] — a section heading: a quiet bold label and a dim
@@ -278,35 +282,6 @@ f_boxpair() {
 	done
 	a="${C_BOX}╰${RULE:0:$((w - 2))}╯$C_RST"
 	f_add "$a  $a"
-}
-
-# f_boxes <title:width>… — boxes in a row, two columns apart, from the lines in
-# the arrays B1, B2, … (one per box, in order; the shorter ones padded). Same
-# edges as f_boxpair. The caller picks widths that fit the pane.
-f_boxes() {
-	local spec k n=0 m i l w top='' bot='' line
-	k=0
-	for spec in "$@"; do
-		k=$((k + 1))
-		eval "m=\${#B${k}[@]}"
-		[ "$m" -gt "$n" ] && n=$m
-		w=${spec##*:}
-		_edge "${spec%:*}" "$w"
-		top=$top${top:+  }$REPLY
-		bot="$bot${bot:+  }${C_BOX}╰${RULE:0:$((w - 2))}╯$C_RST"
-	done
-	f_add "$top"
-	for ((i = 0; i < n; i++)); do
-		line='' k=0
-		for spec in "$@"; do
-			k=$((k + 1))
-			eval "l=\${B${k}[i]:-}"
-			_cell "$l" $((${spec##*:} - 4))
-			line="$line${line:+  }${C_BOX}│$C_RST $REPLY ${C_BOX}│$C_RST"
-		done
-		f_add "$line"
-	done
-	f_add "$bot"
 }
 
 _edge() { # the top edge, with the title in it
