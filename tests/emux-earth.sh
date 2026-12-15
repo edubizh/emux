@@ -58,13 +58,24 @@ nx=$(for f in "$E"/bin/* "$E"/cmd/*; do [ -x "$f" ] || echo "$f"; done)
 check "every earth script is executable" '' "$nx"
 
 # --- 1. panes, offline ------------------------------------------------------------
-d=$(draw device 56 15)
-has "device: what this Mac is"         'MacBook Air · Apple M4 · 16 GB' "$d"
-has "device: CPU load (us + sy)"       'CPU        37%' "$d"
-has "device: every fast core + clock"  '4 fast       █▅▃▁     2.5 GHz' "$d"
-has "device: every efficient core"     '6 efficient  ▂▁▁▃▁▁   1.0 GHz' "$d"
-has "device: GPU load + clock"         'GPU        42%' "$d"
-has "device: memory used of total"     '12.3 / 16 GB' "$d"
+d=$(draw device 56 22)
+has "device: what this Mac is"         'MacBook Air  ·  Apple M4  ·  16 GB' "$d"
+has "device: three cards"              'CPU               GPU               MEMORY' "$d"
+has "device: CPU (us + sy), GPU, memory" '37%               42%               12.3 GB' "$d"
+has "device: a thin line per card"     '━━━━━╸─────────   ━━━━━━─────────   ━━━━━━━━━━━╸───' "$d"
+has "device: card captions"            'load 1.80         389 MHz           of 16 GB · 77%' "$d"
+has "device: a rectangle per fast core" 'FAST CORES  ██  ▅▅  ▃▃  ▁▁           2.5 GHz' "$d"
+has "device: a rectangle per efficient core" 'EFFICIENT   ▂▂  ▁▁  ▁▁  ▃▃  ▁▁  ▁▁   1.0 GHz' "$d"
+dn=$(draw device 40 22)
+has "device: narrow pane falls back to bars" 'CPU        37%' "$dn"
+np=$(mktemp -d "${TMPDIR:-/tmp}/emux-earth-fix.XXXXXX")
+cp "$F"/* "$np/" && rm -f "$np/pm"
+dp=$(EARTH_FIX=$np EARTH_ONCE=1 EARTH_NO_COLOR=1 EARTH_COLS=56 EARTH_LINES=22 "$E/bin/device" "$np")
+has "device: no per-core reading = empty rectangles" 'FAST CORES  ··  ··  ··  ··' "$dp"
+rm -rf "$np"
+dc=$(EARTH_FIX=$F EARTH_ONCE=1 EARTH_COLS=56 EARTH_LINES=22 "$E/bin/device" "$F")
+has "device: a busy core is gold on its dark rectangle" '[0;38;5;220;48;5;235m██' "$dc"
+has "device: a resting core is dark amber"             '[0;38;5;94;48;5;235m▁▁' "$dc"
 has "device: heat incl. macmon temps"  'normal   cpu 52°C   gpu 47°C   battery 30°C' "$d"
 has "device: power from powermetrics"  '5.0 W   cpu 4.1   gpu 0.9' "$d"
 has "device: memory pressure + swap"   'high   swap 1.3 GB' "$d"

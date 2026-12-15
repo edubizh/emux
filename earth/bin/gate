@@ -114,9 +114,10 @@ srch=$((H * 21 / 100))
 top=$((H - srch - 1))
 c1=$((W * 31 / 100)) c2=$((W * 32 / 100))
 c3=$((W - c1 - c2 - 2))
-# DEVICE needs ~17 rows and WI-FI ~17; SHIELD / SURROUNDINGS take the rest.
-dev=$((top * 47 / 100)) wifi=$((top * 47 / 100))
-[ "$dev" -gt 17 ] && dev=17
+# DEVICE needs ~20 rows (its cards) and WI-FI ~17; SHIELD / SURROUNDINGS take
+# the rest.
+dev=$((top * 55 / 100)) wifi=$((top * 47 / 100))
+[ "$dev" -gt 21 ] && dev=21
 [ "$wifi" -gt 17 ] && wifi=17
 
 bin=$EARTH_HOME/bin

@@ -176,52 +176,91 @@ loadrow() {
 	f_add "$C_LBL$REPLY$C_VAL$pct$C_RST  $b  $C_DIM$3$C_RST"
 }
 
-# corerow <label> <count> <name> <"per-core loads"> <MHz> — the strips of
-# both rows are padded to the same width so their clock speeds line up.
-corerow() {
-	local s='' f='' n=${nfast:-0}
-	[ "${neff:-0}" -gt "$n" ] && n=$neff
-	if [ -n "$4" ]; then
-		spark "$4" 0 100
-		pad "$REPLY" "$n"
-		s=$REPLY
+# corechips <label> <count> <"per-core loads"> <MHz> — one small dark
+# rectangle per core that fills from the bottom and brightens the harder that
+# core works (dark amber, amber, gold). Without the per-core reading (it needs
+# the password) the rectangles stay empty. The clocks line up after six.
+corechips() {
+	local v s='' i=0 f='' h g
+	pad "$1" 12
+	s="$C_LBL$REPLY$C_RST"
+	if [ -n "$3" ]; then
+		for v in $3; do
+			if [ "$v" -lt 25 ]; then h=94; elif [ "$v" -lt 50 ]; then h=130; elif [ "$v" -lt 75 ]; then h=172; else h=220; fi
+			g=$((v * 8 / 100))
+			[ "$g" -gt 7 ] && g=7
+			g=${RAMP:g:1}
+			if [ -n "$C_RST" ]; then s="$s"$'\033'"[0;38;5;$h;48;5;235m$g$g$C_RST  "; else s="$s$g$g  "; fi
+			i=$((i + 1))
+		done
+	else
+		while [ "$i" -lt "${2:-0}" ]; do
+			if [ -n "$C_RST" ]; then s="$s"$'\033'"[0;48;5;235m  $C_RST  "; else s="${s}··  "; fi
+			i=$((i + 1))
+		done
 	fi
-	if [ -n "$5" ]; then dec1 "$5" 1000; f="$REPLY GHz"; fi
-	pad "$1" "$LW"
-	local lab=$REPLY
-	pad "$2 $3" 13
-	f_add "$C_LBL$lab$C_VAL$REPLY$C_RST$C_VAL$s$C_RST${f:+   $C_DIM$f$C_RST}"
+	while [ "$i" -lt 6 ]; do s="$s    "; i=$((i + 1)); done
+	if [ -n "$4" ]; then dec1 "$4" 1000; f="$REPLY GHz"; fi
+	f_add "$s${f:+ $C_DIM$f$C_RST}"
+}
+
+# cards — CPU, GPU and MEMORY side by side: label, the number in bold, a thin
+# line that fills up, and a small caption. One-line bars when the pane is narrow.
+cards() {
+	local cw=$(((COLS - 2) / 3)) mw mp='' mv='' mc='' gc=''
+	[ "$cw" -gt 20 ] && cw=20
+	if [ "$mem_total" -gt 0 ]; then
+		mp=$((mem_used * 100 / mem_total))
+		dec1 "$mem_used" 1073741824
+		mv=$REPLY mc="of $((mem_total / 1073741824)) GB · $mp%"
+	fi
+	[ -n "$gpu_cores" ] && gc="$gpu_cores cores"
+	[ -n "$f_gpu" ] && [ "$f_gpu" -gt 0 ] && gc="$f_gpu MHz"
+	if [ "$cw" -lt 14 ]; then
+		loadrow CPU "$cpu" "${load:+load $load}"
+		loadrow GPU "$gpu" "$gc"
+		loadrow MEMORY "$mp" "${mv:+$mv / $((mem_total / 1073741824)) GB}"
+		return
+	fi
+	mw=$((cw - 3))
+	local l1='' l2='' l3='' l4='' k lab num unit pct cap
+	for k in cpu gpu mem; do
+		case $k in
+		cpu) lab=CPU num=${cpu:-—} unit=% pct=${cpu:-0} cap=${load:+load $load} ;;
+		gpu) lab=GPU num=${gpu:-—} unit=% pct=${gpu:-0} cap=$gc ;;
+		mem) lab=MEMORY num=${mv:-—} unit=' GB' pct=${mp:-0} cap=$mc ;;
+		esac
+		pad "$lab" "$cw"
+		l1="$l1$C_LBL$REPLY$C_RST"
+		pad "$num$unit" "$cw"
+		l2="$l2$C_HEAD$num$C_RST$C_VAL$unit${REPLY:${#num}+${#unit}}$C_RST"
+		meter "$pct" "$mw"
+		l3="$l3$REPLY   "
+		fit "$cap" $((cw - 1))
+		pad "$REPLY" "$cw"
+		l4="$l4$C_DIM$REPLY$C_RST"
+	done
+	f_add "$l1"
+	f_add "$l2"
+	f_add "$l3"
+	f_add "$l4"
 }
 
 render() {
 	f_begin
-	local title=${model:-Mac}
-	[ -n "$chip" ] && title="$title · $chip"
-	[ -n "$ram" ] && title="$title · $ram"
-	fit "$title" $((COLS - 2))
-	f_add "$C_HEAD$REPLY$C_RST"
+	local t="$C_HEAD${model:-Mac}$C_RST"
+	[ -n "$chip" ] && t="$t$C_DIM  ·  $C_VAL$chip$C_RST"
+	[ -n "$ram" ] && t="$t$C_DIM  ·  $C_VAL$ram$C_RST"
+	f_add "$t"
 	f_gap
 
-	local tail=''
-	[ -n "$load" ] && tail="load $load"
-	loadrow CPU "$cpu" "$tail"
-	if [ -n "$pm_fast$pm_eff" ]; then # every core, live (root reading)
-		corerow CORES "${nfast:-?}" fast "$pm_fast" "$f_fast"
-		corerow '' "${neff:-?}" efficient "$pm_eff" "$f_eff"
-	elif [ -n "$nfast$neff" ]; then
-		f_row CORES "${nfast:-?} fast   ${C_LBL}·$C_VAL   ${neff:-?} efficient"
+	cards
+	f_gap
+	if [ -n "$nfast$neff$pm_fast$pm_eff" ]; then
+		corechips 'FAST CORES' "$nfast" "$pm_fast" "$f_fast"
+		f_gap
+		corechips EFFICIENT "$neff" "$pm_eff" "$f_eff"
 	fi
-	tail=''
-	[ -n "$gpu_cores" ] && tail="$gpu_cores cores"
-	[ -n "$f_gpu" ] && [ "$f_gpu" -gt 0 ] && tail="$f_gpu MHz"
-	loadrow GPU "$gpu" "$tail"
-	local mp=''
-	if [ "$mem_total" -gt 0 ]; then
-		mp=$((mem_used * 100 / mem_total))
-		dec1 "$mem_used" 1073741824
-		tail="$REPLY / $((mem_total / 1073741824)) GB"
-	fi
-	loadrow MEMORY "$mp" "$tail"
 	f_gap
 
 	# HEAT: macOS's own thermal verdict, then whatever temperatures we have.
