@@ -248,9 +248,15 @@ cards() {
 
 render() {
 	f_begin
-	local t="$C_HEAD${model:-Mac}$C_RST"
-	[ -n "$chip" ] && t="$t$C_DIM  ·  $C_VAL$chip$C_RST"
-	[ -n "$ram" ] && t="$t$C_DIM  ·  $C_VAL$ram$C_RST"
+	# The title: the Mac, its chip, and the chip's make-up (memory size is in
+	# its card). Pieces drop from the end if the pane is too narrow.
+	local t="$C_HEAD${model:-Mac}$C_RST" tw=${#model} piece
+	for piece in "$chip" "${nfast:+$((nfast + ${neff:-0}))-core CPU}" "${gpu_cores:+$gpu_cores-core GPU}"; do
+		[ -n "$piece" ] || continue
+		[ $((tw + 3 + ${#piece})) -le $((COLS - 2)) ] || break
+		t="$t$C_DIM · $C_VAL$piece$C_RST"
+		tw=$((tw + 3 + ${#piece}))
+	done
 	f_add "$t"
 	f_gap
 

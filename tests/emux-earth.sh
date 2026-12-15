@@ -59,7 +59,8 @@ check "every earth script is executable" '' "$nx"
 
 # --- 1. panes, offline ------------------------------------------------------------
 d=$(draw device 56 22)
-has "device: what this Mac is"         'MacBook Air  ·  Apple M4  ·  16 GB' "$d"
+has "device: the Mac and its chip"    'MacBook Air · Apple M4 · 10-core CPU · 8-core GPU' "$d"
+check "device: memory size only in its card" 0 "$(printf '%s\n' "$d" | head -1 | grep -c 'GB')"
 has "device: three cards"              'CPU               GPU               MEMORY' "$d"
 has "device: CPU (us + sy), GPU, memory" '37%               42%               12.3 GB' "$d"
 has "device: a thin line per card"     '━━━━━╸─────────   ━━━━━━─────────   ━━━━━━━━━━━╸───' "$d"
